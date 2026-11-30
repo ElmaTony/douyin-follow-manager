@@ -182,7 +182,7 @@ function workDate(p) {
 function workItems(d) {
   return d.posts.map(p => {
     const url = workUrl(p), title = esc(p.caption || '无文案');
-    return '<li><time>'+esc(workDate(p))+'</time> '+(url ? '<a href="'+url+'" target="_blank" rel="noopener">'+title+' ↗</a>' : title)+'</li>';
+    return '<li><time>'+esc(workDate(p))+'</time> '+(url ? '<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+title+' ↗</a>' : title)+'</li>';
   }).join('');
 }
 function workList(d) {
@@ -217,7 +217,7 @@ function card(d) {
   const details = [d.works != null ? '作品 ' + esc(d.works) : '', d.followers != null ? '粉丝 ' + esc(fmt(d.followers)) : ''].filter(Boolean);
   if (d.dateStr) details.push((d.fromHistory ? '最近已知发布（上次曾看到） ' : '最近可见发布 ') + esc(d.dateStr) + '（距快照 ' + esc(d.gap) + ' 天）');
   return `<article class="card ${locked ? 'fixed' : mark === 'keep' ? 'keep' : mark === 'unf' ? 'unf' : ''}" data-sec="${esc(d.sec_uid)}">
-    <div class="info"><div class="row1"><a class="nick" data-profile="${esc(d.sec_uid)}" href="${url}" target="_blank" rel="noopener">${esc(d.nickname)}</a><a class="plink" data-profile="${esc(d.sec_uid)}" href="${url}" target="_blank" rel="noopener noreferrer">${profileLabel(d.sec_uid)}</a></div>
+    <div class="info"><div class="row1"><a class="nick" data-profile="${esc(d.sec_uid)}" href="${url}" target="_blank" rel="noopener noreferrer">${esc(d.nickname)}</a><a class="plink" data-profile="${esc(d.sec_uid)}" href="${url}" target="_blank" rel="noopener noreferrer">${profileLabel(d.sec_uid)}</a></div>
     <div class="account-id">抖音号 ${esc(d.douyin_id || '—')}</div></div>
     ${covers(d)}
     <div class="body"><div class="meta">${details.join('　·　')}</div>

@@ -149,7 +149,22 @@ try {
     Assert-Ui ($window.FindName('Output').Text.Contains('自检报告')) 'CLI output is missing'
     Save-Window (Join-Path $testDir 'task-log.png')
     $window.FindName('NavActions').IsChecked = $true
+    Assert-Ui ($window.FindName('ImportKeep').IsEnabled) 'ImportKeep button should be enabled'
+    Assert-Ui ($window.FindName('BindMain').IsEnabled -and $window.FindName('BindAlt').IsEnabled) 'Account binding buttons should be enabled'
+    Assert-Ui ($window.FindName('KeepCount').Text -eq '0') ("Expected initial KeepCount 0, got: " + $window.FindName('KeepCount').Text)
     Save-Window (Join-Path $testDir 'actions.png')
+    if ($useFixture) {
+        $keepListFile = Join-Path $testDir 'keep-import.txt'
+        [IO.File]::WriteAllText($keepListFile, "fx-refollow" + [char]9 + "曾取关示例" + [char]9 + "fx_ref" + [char]9 + "保留`n", [Text.UTF8Encoding]::new($false))
+        Push-Location $root
+        try {
+            $null = & node 'scripts/run.mjs' 'keep' 'import' $keepListFile
+            if ($LASTEXITCODE -ne 0) { throw 'keep import failed during desktop QA' }
+        } finally { Pop-Location }
+        Click-Button 'Refresh'
+        Wait-Ui { $window.FindName('KeepCount').Text -eq '1' -and $window.FindName('Refresh').IsEnabled }
+        Assert-Ui ($window.FindName('AcceptRefollow').Visibility -eq 'Collapsed') 'Refollow alert should clear after importing keep entry'
+    }
     $list = Join-Path $testDir '带空格 & (测试).txt'
     [IO.File]::WriteAllText($list,"test-fixture-a" + [char]9 + "测试A" + [char]9 + "123" + [char]9 + "取关")
     $window.FindName('ListFile').Text = $list
@@ -190,7 +205,7 @@ try {
 } finally {
     try { if ($null -ne $window) { $window.Close() } } finally {
         if ($null -ne $testDir -and (Test-Path -LiteralPath $testDir)) {
-            foreach ($name in '带空格 & (测试).txt','tree.mjs','child.pid') {
+            foreach ($name in '带空格 & (测试).txt','keep-import.txt','tree.mjs','child.pid') {
                 $file = Join-Path $testDir $name
                 if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -ErrorAction Stop }
             }

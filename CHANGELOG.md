@@ -1,5 +1,23 @@
 # 更新记录 / Changelog
 
+## [v0.5.5](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.5) · 2026-11-30
+
+### 账号绑定、保留名单管理与全链路校验加固
+
+- 桌面端「账号操作」与命令行统一入口新增浏览器登录绑定大号、小号及登录态核验入口，支持无需手动拼写命令完成首次绑定或重登确认。
+- 新增永久保留名单管理能力：支持在桌面端或通过 `keep` 命令从四列决定名单及 CSV 导入「保留」账号、按 `sec_uid` 增删查看，并自动消除对应重关提醒。
+- 收紧取关与画廊桥接安全校验：拦截纯空白或全角空格昵称，补齐在线核对干跑与主页身份核对失败时的整页风控检测，兼容无 `role="dialog"` 的二次取关确认模态框，并在上批画廊取关记录损坏时自动容错恢复。
+- 增强采集、迁移与名单解析兼容性：支持零关注空列表与主页抖音号粘连文本清洗，缩短在线采集与核验断点保存间隔，支持迁移中修改自定义抖音号后凭永久编号在线复核，兼容 Excel 空尾行与英文表头台账导入。
+- 统一低作品画廊生成与自检判定口径，补齐三画廊私密账号与本轮暂缓标签同步、外链安全属性、灯箱空封面防御及损坏快照自检告警。
+
+### English
+
+- Add desktop and CLI (`setup`) workflows to sign in, verify sessions and bind the destination (`main`) or source (`alt`) account directly through the persistent browser.
+- Add permanent keep-list management (`keep list|import|add|remove` and desktop **导入保留项…**) to import kept authors from 4-column decision files or CSVs into `data/user_keep_list.json` and automatically clear matching re-follow alerts.
+- Harden unfollow and gallery-bridge safety checks: reject whitespace-only nicknames, detect full-page rate-limit/verification prompts during dry-run and identity failures, match class-based unfollow confirmation modals without `role="dialog"`, and recover cleanly from corrupted `gallery_unfollow_last.json` state.
+- Improve collection, migration and list-import resilience: handle empty (`null`) following lists on zero-follow accounts, strip adjacent `IP属地`/copy text around Douyin IDs, checkpoint collection progress every 5 accounts, verify custom `unique_id` changes via `legacy_short_id` during transfers, and tolerate blank Excel rows and English CSV headers.
+- Align low-post counts across gallery generators and `doctor`, sync `secret` and `review_pending` badges across all three galleries, harden lightbox/queue edge cases and flag malformed snapshots as `FAIL` in diagnostics.
+
 ## [v0.5.4](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.4) · 2026-11-28
 
 ### 画廊桥接、迁移保护与桌面稳定性

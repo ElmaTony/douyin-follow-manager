@@ -65,6 +65,7 @@ try {
     reused++;
   }
   if (resume) log('续采：本次关注名单中已有 ' + reused + ' 人的作品可用，其余逐人补查。');
+  saveProgress();
   let processed = 0, ok = reused, empty = [...list.values()].filter((a) => a.fetch === 'ok' && !a.n_visible).length;
   let consec = 0, cooldowns = 0, failSaves = 0;
   for (const [sec, a] of list) {
@@ -87,7 +88,7 @@ try {
       consec++;
       failSaves++;
     }
-    if (processed % 20 === 0 || (a.fetch !== 'ok' && failSaves % 10 === 0)) saveProgress();
+    if (processed % 5 === 0 || (a.fetch !== 'ok' && failSaves % 5 === 0)) saveProgress();
 
     if (consec >= 3) {
       if (cooldowns < 12) {

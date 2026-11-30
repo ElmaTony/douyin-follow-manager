@@ -64,20 +64,30 @@ async function readStatus(page, secUid) {
   return response;
 }
 async function confirmRenamedStatus(page, t, idCheck) {
-  if (!idCheck.secOk || !idCheck.idOk || idCheck.nameOk) return null;
+  if (!idCheck.secOk || !idCheck.info.pageId || (idCheck.idOk && idCheck.nameOk)) return null;
   const profile = await readStatus(page, t.sec_uid);
   const idMatch =
     (t.douyin_id && (profile.unique_id === t.douyin_id || profile.short_id === t.douyin_id)) ||
     (t.legacy_short_id && profile.short_id === t.legacy_short_id);
-  if (profile.sec_uid === t.sec_uid && idMatch && profile.nickname) {
-    log(`昵称已更新: ${t.nickname} -> ${profile.nickname}`);
+  const domIdMatch = idCheck.info.pageId === profile.unique_id || idCheck.info.pageId === profile.short_id;
+  const domNameMatch = Boolean(normText(profile.nickname)) && normText(idCheck.info.title).includes(normText(profile.nickname));
+  const verified = idCheck.idOk ? Boolean(idMatch && profile.nickname) : Boolean(idMatch && domIdMatch && (idCheck.nameOk || domNameMatch));
+  if (profile.sec_uid === t.sec_uid && verified) {
+    const latestId = profile.unique_id || profile.short_id;
+    if (latestId && latestId !== t.douyin_id) {
+      log(`抖音号已更新: ${t.douyin_id} -> ${latestId}`);
+      t.douyin_id = latestId;
+    }
+    if (profile.short_id && !t.legacy_short_id) t.legacy_short_id = profile.short_id;
     if (t.nickname && normText(t.nickname) !== normText(profile.nickname)) {
+      log(`昵称已更新: ${t.nickname} -> ${profile.nickname}`);
       if (!Array.isArray(t.former_nicknames)) t.former_nicknames = [];
       if (!t.former_nicknames.some((n) => normText(n) === normText(t.nickname))) {
         t.former_nicknames.push(t.nickname);
       }
     }
     t.nickname = profile.nickname;
+    idCheck.idOk = true;
     idCheck.nameOk = true;
     return profile;
   }
@@ -123,8 +133,8 @@ async function clickConfirm(page) {
 
 function clearNoteParts(note, side) {
   const patterns = side === 'main'
-    ? [/^main身份核对失败:.*$/, /^main关注复查未变.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/]
-    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/];
+    ? [/^main身份核对失败:.*$/, /^重试\d+次仍失败$/, /^main关注复查未变.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/, /^关注按钮文案不符:.*$/, /^未找到关注按钮.*$/]
+    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/];
   return String(note || '')
     .split(';')
     .map((s) => s.trim())
@@ -193,6 +203,15 @@ try {
       const idM = await verifyIdentity(m.page, t);
       let sM = await confirmRenamedStatus(m.page, t, idM);
       if (!idM.secOk || !idM.idOk || !idM.nameOk) {
+        const risk = await riskIn(m.page);
+        if (risk.length) {
+          log(`!! 大号风控提示: ${risk.join(',')} 本轮回合暂停, 驱动器短冷却后重试`);
+          t.note = [clearNoteParts(t.note, 'main'), 'main风控:' + risk.join(',')].filter(Boolean).join('; ');
+          t.main_follow = 'risk_paused';
+          saveLedger(rows);
+          paused = true;
+          break;
+        }
         // 账号可能已注销/不存在 -> 页面无昵称/抖音号; 抓页面文本判定后永久跳过
         const pg = await m.page.evaluate(() => document.body?.innerText || '').catch(() => '');
         if (/不存在|注销/.test(pg)) {
@@ -204,7 +223,7 @@ try {
           continue;
         }
         log(`!! 大号身份核对失败: ${JSON.stringify(idM.info)} 跳过, 待人工复核`);
-        t.note = 'main身份核对失败:' + (idM.info.pageId || '') + '/' + idM.info.title;
+        t.note = [clearNoteParts(t.note, 'main'), 'main身份核对失败:' + (idM.info.pageId || '') + '/' + idM.info.title].filter(Boolean).join('; ');
         t.fail_count = (t.fail_count || 0) + 1;
         if (t.fail_count >= 3) { t.main_follow = 'id_check_fail'; t.note += '; 重试3次仍失败'; }
         saveLedger(rows);
@@ -329,10 +348,31 @@ try {
           const idA = await verifyIdentity(a.page, t);
           let sA = await confirmRenamedStatus(a.page, t, idA);
           if (!idA.secOk || !idA.idOk || !idA.nameOk) {
+            const risk = await riskIn(a.page);
+            if (risk.length) {
+              log(`!! 小号风控: ${risk.join(',')} 暂停`);
+              t.note = [clearNoteParts(t.note, 'alt'), 'alt风控:' + risk.join(',')].filter(Boolean).join('; ');
+              t.alt_unfollow = 'risk_paused';
+              saveLedger(rows);
+              paused = true;
+              break;
+            }
+            const pg = await a.page.evaluate(() => document.body?.innerText || '').catch(() => '');
+            if (/不存在|注销/.test(pg)) {
+              const probe = await fetchProfileOther(a.page, t.sec_uid, COMMON).catch(() => null);
+              if (probe && probe.status_code !== 0 && /不存在|注销/.test(probe.status_msg || '')) {
+                t.alt_unfollow = 'skip_not_following';
+                t.note = [clearNoteParts(t.note, 'alt'), '账号不存在/已注销(小号侧)'].filter(Boolean).join('; ');
+                log(`小号侧账号不存在/已注销, 标记跳过`);
+                saveLedger(rows);
+                needSkipDelay = true;
+                continue;
+              }
+            }
             log(`!! 小号身份核对失败: ${JSON.stringify(idA.info)} 跳过取关`);
             t.alt_fail_count = (t.alt_fail_count || 0) + 1;
-            t.note = (t.note ? t.note + '; ' : '') + 'alt身份核对失败';
-            if (t.alt_fail_count >= 3) { t.alt_unfollow = 'skip_id_fail'; t.note += '(重试3次)'; }
+            t.note = [clearNoteParts(t.note, 'alt'), 'alt身份核对失败' + (t.alt_fail_count >= 3 ? '(重试3次)' : '')].filter(Boolean).join('; ');
+            if (t.alt_fail_count >= 3) t.alt_unfollow = 'skip_id_fail';
             saveLedger(rows);
             needSkipDelay = true;
             continue;
@@ -351,28 +391,30 @@ try {
                 const risk = await riskIn(a.page);
                 if (risk.length) {
                   log(`!! 小号风控: ${risk.join(',')} 暂停`);
-                  t.note = (t.note ? t.note + '; ' : '') + 'alt风控:' + risk.join(',');
+                  t.note = [clearNoteParts(t.note, 'alt'), 'alt风控:' + risk.join(',')].filter(Boolean).join('; ');
                   t.alt_unfollow = 'risk_paused';
                   saveLedger(rows);
                   paused = true;
                   break;
                 }
                 t.alt_unfollow = 'unfollow_fail';
-                t.note = (t.note ? t.note + '; ' : '') + 'alt按钮文案不符:' + c.slice(9);
+                t.alt_fail_count = (t.alt_fail_count || 0) + 1;
+                t.note = [clearNoteParts(t.note, 'alt'), 'alt按钮文案不符:' + c.slice(9)].filter(Boolean).join('; ');
                 log(`!! 小号取关按钮文案不符: ${c}`);
               }
             } else if (c === 'no-btn') {
               const risk = await riskIn(a.page);
               if (risk.length) {
                 log(`!! 小号风控: ${risk.join(',')} 暂停`);
-                t.note = (t.note ? t.note + '; ' : '') + 'alt风控:' + risk.join(',');
+                t.note = [clearNoteParts(t.note, 'alt'), 'alt风控:' + risk.join(',')].filter(Boolean).join('; ');
                 t.alt_unfollow = 'risk_paused';
                 saveLedger(rows);
                 paused = true;
                 break;
               }
               t.alt_unfollow = 'unfollow_fail';
-              t.note = (t.note ? t.note + '; ' : '') + 'alt未找到取关按钮';
+              t.alt_fail_count = (t.alt_fail_count || 0) + 1;
+              t.note = [clearNoteParts(t.note, 'alt'), 'alt未找到取关按钮'].filter(Boolean).join('; ');
               log(`!! 小号未找到取关按钮`);
             } else {
               await sleep(randInt(2500, 4000));
@@ -390,14 +432,15 @@ try {
                 const risk = await riskIn(a.page);
                 if (risk.length) {
                   log(`!! 小号风控: ${risk.join(',')} 暂停`);
-                  t.note = (t.note ? t.note + '; ' : '') + 'alt风控:' + risk.join(',');
+                  t.note = [clearNoteParts(t.note, 'alt'), 'alt风控:' + risk.join(',')].filter(Boolean).join('; ');
                   t.alt_unfollow = 'risk_paused';
                   saveLedger(rows);
                   paused = true;
                   break;
                 }
                 t.alt_unfollow = 'unfollow_fail';
-                t.note = (t.note ? t.note + '; ' : '') + 'alt取关复查未变';
+                t.alt_fail_count = (t.alt_fail_count || 0) + 1;
+                t.note = [clearNoteParts(t.note, 'alt'), 'alt取关复查未变'].filter(Boolean).join('; ');
                 log(`!! 小号取关复查未变`);
               }
             }

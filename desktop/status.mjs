@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { galleryPayload, isLedgerDone, isLedgerHeld, isLedgerPending, isLedgerRetryable } from '../scripts/core.mjs';
 
-import { binding, initialize } from '../scripts/local-state.mjs';
+import { binding, dataDir, initialize } from '../scripts/local-state.mjs';
 
 initialize();
 const warnings = [];
@@ -12,20 +12,27 @@ const formatOwner = (b) => {
   return b.nickname ? `${b.nickname} (${id})` : id;
 };
 const mainOwner = formatOwner(binding('main')), altOwner = formatOwner(binding('alt'));
-if (!mainOwner) warnings.push('首次使用请按 README 的「快速开始」绑定大号。');
-const dir = 'data';
+if (!mainOwner) warnings.push('首次使用请按 README 的「快速开始」或点击「登录 / 绑定大号」完成绑定。');
+const dir = dataDir;
 const pending = fs.existsSync(path.join(dir,'.review-ready'));
 if (pending) warnings.push('上次发布中断。请点击「在线更新审阅数据」完成发布。');
 const json = file => JSON.parse(fs.readFileSync(path.join(dir,file),'utf8'));
 function read(label, fn) {
   try { return fn(); } catch (error) { warnings.push(label + '读取失败：' + error.message.split('\n')[0]); return null; }
 }
-const ledger = read('迁移台账', () => json('ledger.json').map(r => ({
-  Id:r.idx, Name:r.nickname, Account:r.douyin_id, Main:r.main_follow || '', Alt:r.alt_unfollow || '', Note:r.note || '',
-  Done: isLedgerDone(r), Held: isLedgerHeld(r), Retryable: isLedgerRetryable(r), Pending: isLedgerPending(r),
-})));
+const ledger = read('迁移台账', () => {
+  const rows = json('ledger.json');
+  if (!Array.isArray(rows)) throw new Error('台账格式错误');
+  return rows.map(r => ({
+    Id:r.idx, Name:r.nickname, Account:r.douyin_id, Main:r.main_follow || '', Alt:r.alt_unfollow || '', Note:r.note || '',
+    Done: isLedgerDone(r), Held: isLedgerHeld(r), Retryable: isLedgerRetryable(r), Pending: isLedgerPending(r),
+  }));
+});
 const snapshot = !fs.existsSync(path.join(dir,'snapshot_latest.json')) ? null : read('关注快照', () => {
   const s = json('snapshot_latest.json');
+  if (!s || typeof s !== 'object' || Array.isArray(s) || !Number.isFinite(Date.parse(s.exported_at)) || !s.accounts || typeof s.accounts !== 'object' || Array.isArray(s.accounts)) {
+    throw new Error('快照格式错误');
+  }
   const date = new Date(s.exported_at);
   return {date:date.toISOString(),count:Object.keys(s.accounts).length};
 });
@@ -83,4 +90,9 @@ const registry = read('取关登记表', () => {
   }
   return Object.keys(reg.entries).length;
 });
-console.log(JSON.stringify({mainOwner,altOwner,ledger,snapshot,canCompare,galleries,report,registry,refollowAlerts,warnings}));
+const keepCount = read('保留名单', () => {
+  const k = json('user_keep_list.json');
+  if (!k || typeof k !== 'object' || Array.isArray(k) || !Array.isArray(k.keeps)) throw new Error('保留名单格式错误');
+  return k.keeps.length;
+});
+console.log(JSON.stringify({mainOwner,altOwner,ledger,snapshot,canCompare,galleries,report,registry,refollowAlerts,keepCount,warnings}));

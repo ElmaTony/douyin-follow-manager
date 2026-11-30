@@ -4,7 +4,7 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
   <p><strong>Safely review, organize and transfer your own Douyin follows on Windows.</strong></p>
   <p>Collect destination snapshots and recent posts, triage low-activity, inactive or renamed accounts across three galleries, unfollow directly in-gallery or run two-account incremental transfers.</p>
-  <p><a href="#download">Download v0.5.4</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
+  <p><a href="#download">Download v0.5.5</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
   <img src="assets/dashboard.png" width="840" alt="Dashboard with a fictional follow snapshot and three review galleries">
   <p><sub>All accounts, counts and migration results shown here are fictional. The application interface is in Chinese.</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | Platform | Package | Requirements |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.4/douyin-follow-manager-0.5.4-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.4/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.5/douyin-follow-manager-0.5.5-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.5/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
 
 Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe` desktop app, all Node.js scripts and the Playwright Core dependency. Source archives and previous releases are available on the [Releases page](https://github.com/ElmaTony/douyin-follow-manager/releases).
 
@@ -24,13 +24,13 @@ Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe
 | **Dashboard** | Shows the latest destination snapshot timestamp and count, migration progress, held entries, unfollow register count, self-check summary and re-follow alerts. |
 | **Review galleries** | Generates three local HTML galleries: low posts (&lt; 20), inactive (&gt; 30 days) and name/caption-topic shifts, with a cover lightbox, cross-gallery sync and in-gallery unfollow execution. |
 | **Migration ledger** | Search accounts by nickname, Douyin ID, status label or note, filter pending work and reset retryable held rows in one click. |
-| **Account actions** | Preview, verify and batch-unfollow imported TXT/TSV/CSV lists, run two-account incremental transfers, and refresh or acknowledge the unfollow register. |
+| **Account actions** | Preview, verify, batch-unfollow or import keep decisions from TXT/TSV/CSV lists, sign in or bind accounts directly in the browser, run two-account incremental transfers, and refresh or acknowledge the unfollow register. |
 | **Task log** | Stream live task output, warnings, failure details and diagnostic reports, with safe cancellation for running tasks and browsers. |
 
 ## Quick start
 
 1. Install [Node.js](https://nodejs.org/) (20+) and [Google Chrome](https://www.google.com/chrome/), then unpack the Windows ZIP into a writable directory.
-2. Open PowerShell in that directory and run the first command to sign in and bind your **destination (main) account** for review. Only run the second command if you plan to transfer follows from a separate **source (alt) account**.
+2. Launch `关序.exe`, open **账号操作**, and click **登录 / 绑定大号…** (and **登录 / 绑定小号…** only if you plan to transfer follows from a source account), sign in inside the browser window and close it to verify and confirm the binding. Alternatively, run the CLI setup commands in PowerShell:
 
    ~~~powershell
    node scripts/setup.mjs main
@@ -87,6 +87,7 @@ All core operations are also exposed via `node scripts/run.mjs <command>`:
 
 | Command | Description |
 | --- | --- |
+| `node scripts/run.mjs setup <main\|alt>` | Launch the browser to sign in and bind the main or alt account |
 | `node scripts/run.mjs check [--browser]` | Run read-only diagnostics (`--browser` also launches headless Chrome on a local test page) |
 | `node scripts/run.mjs refresh` | Collect snapshot, verify profiles, rebuild galleries and sync the unfollow register |
 | `node scripts/run.mjs rebuild` | Re-run analysis, verification and gallery generation from `data/snapshot_latest.json` |
@@ -95,6 +96,7 @@ All core operations are also exposed via `node scripts/run.mjs <command>`:
 | `node scripts/run.mjs diff` | Compare the latest two snapshots and export `data/snapshot_changes.csv` |
 | `node scripts/run.mjs preview <list>` | Preview eligible targets from a 4-column decision file or CSV locally |
 | `node scripts/run.mjs unfollow <list> [--execute] [--limit N]` | Check or execute unfollows for an imported list (supports resumable `--limit` batches) |
+| `node scripts/run.mjs keep [list\|import <list>\|add <sec_uid...>\|remove <sec_uid...>]` | Inspect, import or update the permanent keep list (`data/user_keep_list.json`) |
 | `node scripts/run.mjs transfer` | Run the full two-account incremental transfer workflow |
 | `node scripts/run.mjs reset-held [--include-protected]` | Reset retryable held ledger entries to pending and clear stale error notes |
 | `node scripts/run.mjs registry` | Fetch the full main following list to update the unfollow register and re-follow alerts |

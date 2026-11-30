@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, sleep } from './lib.mjs';
-import { reportCsvText, writeJson, writeTextAtomic } from './core.mjs';
+import { normText, reportCsvText, writeJson, writeTextAtomic } from './core.mjs';
 import { loadUnfollowList } from './unfollow_list.mjs';
 import { processUnfollow, verifyMain, readRegistry } from './unfollow-action.mjs';
 
@@ -53,7 +53,7 @@ if (args.includes('--preview')) {
   process.exit(0);
 }
 if (!items.length) { console.log('当前名单没有可处理账号'); process.exit(0); }
-if (EXECUTE && items.some((item) => !item.nickname || !item.douyin_id)) throw new Error('执行名单中有空的昵称或抖音号');
+if (EXECUTE && items.some((item) => !normText(item.nickname) || !String(item.douyin_id || '').trim())) throw new Error('执行名单中有空的昵称或抖音号');
 
 function toReportCsv(rows) {
   const cols = ['昵称', '抖音号', 'sec_uid', '结果', '说明'];

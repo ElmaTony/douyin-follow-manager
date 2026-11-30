@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { galleryPayload, normalizeFileUrl, writeJson } from './core.mjs';
+import { galleryPayload, normalizeFileUrl, normText, writeJson } from './core.mjs';
 import { sleep } from './lib.mjs';
 import { processUnfollow, verifyMain, readRegistry, protectedAccounts } from './unfollow-action.mjs';
 
@@ -27,10 +27,18 @@ const emptyBatch=()=>({running:false,rows:[],message:''});
 
 function restoreBatch() {
   if (!fs.existsSync(lastBatchFile)) return emptyBatch();
-  const batch=JSON.parse(fs.readFileSync(lastBatchFile,'utf8'));
-  if (!Array.isArray(batch.rows)) throw new Error('上批取关结果无法读取');
+  let batch;
+  try {
+    batch=JSON.parse(fs.readFileSync(lastBatchFile,'utf8'));
+    if (!batch || typeof batch!=='object' || !Array.isArray(batch.rows)) throw new Error('invalid');
+  } catch {
+    const reset={running:false,rows:[],message:'上批取关记录无法读取，请重新核对待取关名单。'};
+    try { writeJson(lastBatchFile,reset); } catch {}
+    return reset;
+  }
   if (!batch.running) return batch;
-  const entries=readRegistry().entries;
+  let entries={};
+  try { entries=readRegistry().entries; } catch {}
   for (const row of batch.rows) {
     if (row.code==='waiting') Object.assign(row,{code:'unstarted',detail:'中断前尚未开始'});
     if (row.code!=='working') continue;
@@ -52,13 +60,18 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
   const checkpoint=()=>writeJson(lastBatchFile,job);
   function snapshotMatches(stamp) {
     const file='data/snapshot_latest.json';
-    const st=fs.statSync(file,{bigint:true});
-    const signature=[st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':');
-    if (signature!==snapshotSignature) {
-      snapshotAtOnDisk=JSON.parse(fs.readFileSync(file,'utf8')).exported_at;
-      snapshotSignature=signature;
+    if (!fs.existsSync(file)) return false;
+    try {
+      const st=fs.statSync(file,{bigint:true});
+      const signature=[st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':');
+      if (signature!==snapshotSignature) {
+        snapshotAtOnDisk=JSON.parse(fs.readFileSync(file,'utf8')).exported_at;
+        snapshotSignature=signature;
+      }
+      return snapshotAtOnDisk===stamp;
+    } catch {
+      return false;
     }
-    return snapshotAtOnDisk===stamp;
   }
   async function currentMarks(source,stamp,ids) {
     // A same-tab gallery link briefly replaces the document during navigation.
@@ -130,7 +143,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
       const locked=protectedAccounts(), verified=receipts();
       const items=selected.map(({sec,rev},i)=>{
         const author=eligible.get(sec),receipt=verified[sec];
-        if (!author || !author.nickname || !author.douyin_id || locked.has(sec) || !rev || marks[i]!==rev ||
+        if (!author || !normText(author.nickname) || !String(author.douyin_id || '').trim() || locked.has(sec) || !rev || marks[i]!==rev ||
             (receipt && (Date.parse(receipt.at)>=Date.parse(input.stamp) || receipt.rev===rev)))
           throw new Error('名单或标记已变化，请重新核对');
         return {...author,rev};

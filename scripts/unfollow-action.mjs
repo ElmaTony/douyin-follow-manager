@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { sleep } from './lib.mjs';
 import { confirmedStatus, currentOwner, isOwner, selfInfo } from './account-checks.mjs';
 import { normText, shanghaiDate, writeJson } from './core.mjs';
-import { COMMON, FOLLOW_BTN_SELECTOR, FOLLOWING_BTN_RE, fetchProfileOther, inspectProfileDom, waitProfileHydrated } from './douyin-api.mjs';
+import { COMMON, FOLLOW_BTN_SELECTOR, FOLLOWING_BTN_RE, RISK_PATTERNS, fetchProfileOther, inspectProfileDom, waitProfileHydrated } from './douyin-api.mjs';
 
 async function readStatus(page, secUid) {
   const response = await fetchProfileOther(page, secUid, COMMON);
@@ -50,11 +50,17 @@ export function protectedAccounts() {
   return new Set([...read('user_keep_list').keeps, ...read('ban_latest').filter((d) => d.status === 'banned')].map((d) => d.sec_uid));
 }
 
-async function sitePause(page) {
+async function sitePause(page, { checkBody = false } = {}) {
   const warning = page.locator('[role="alert"],[role="dialog"],dialog,iframe[title*="验证"],[id*="captcha"]').filter({ visible: true });
   for (const element of await warning.all()) {
     const text = [await element.textContent(), await element.getAttribute('title'), await element.getAttribute('id')].join(' ');
     if (/安全验证|滑动验证|验证码|captcha|操作频繁|操作过于频繁|请求过于频繁/i.test(text)) {
+      throw new Error('平台要求验证或稍后再试，本批已暂停');
+    }
+  }
+  if (checkBody) {
+    const bodyText = await page.evaluate(() => document.body?.innerText || '').catch(() => '');
+    if (RISK_PATTERNS.some((p) => bodyText.includes(p))) {
       throw new Error('平台要求验证或稍后再试，本批已暂停');
     }
   }
@@ -67,19 +73,21 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
   await waitProfileHydrated(page);
   const identity = await inspectProfileDom(page);
   const failure = (detail) => ({ code: 'failed', detail });
+  const expectedNick = normText(item.nickname);
+  const expectedId = String(item.douyin_id || '').trim();
   if (
     identity.sec !== item.sec_uid ||
-    (item.douyin_id && identity.id !== item.douyin_id) ||
-    (execute && (!item.nickname || !item.douyin_id || !normText(identity.title).includes(normText(item.nickname))))
+    (expectedId && identity.id !== expectedId) ||
+    (execute && (!expectedNick || !expectedId || !normText(identity.title).includes(expectedNick)))
   ) {
-    if (execute) await sitePause(page);
+    await sitePause(page, { checkBody: true });
     return failure('主页身份核对失败');
   }
   if (execute) await checkOwner(page);
   const status = await readStatus(page, item.sec_uid);
   if (status.restricted || protectedAccounts().has(item.sec_uid)) return failure('账号受保护');
-  const idMatched = !item.douyin_id || status.unique_id === item.douyin_id || status.short_id === item.douyin_id;
-  if (execute && (normText(status.nickname) !== normText(item.nickname) || !idMatched)) {
+  const idMatched = !expectedId || status.unique_id === expectedId || status.short_id === expectedId;
+  if (execute && (normText(status.nickname) !== expectedNick || !idMatched)) {
     return failure('线上身份与审阅名单不一致');
   }
   if (execute && !(await stillPending())) return failure('审阅决定已变化');
@@ -108,12 +116,21 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
     }
     await sitePause(page);
     if (!confirmed) {
+      const btnName = /^(确定|确认|仍然取消关注|确认取消关注|取消关注)$/;
       const scoped = page
-        .locator('[role="dialog"]:visible,dialog[open]')
+        .locator('[role="dialog"]:visible,dialog[open],[aria-modal="true"]:visible')
         .filter({ hasText: '取消关注' })
-        .getByRole('button', { name: /^(确定|确认|仍然取消关注|确认取消关注|取消关注)$/ });
+        .getByRole('button', { name: btnName });
       const explicit = page.getByRole('button', { name: /^(仍然取消关注|确认取消关注)$/ }).filter({ visible: true });
-      const button = (await scoped.count()) === 1 ? scoped : (await explicit.count()) === 1 ? explicit : null;
+      const fallbackScoped = page
+        .locator('[class*="modal"]:visible,[class*="Dialog"]:visible')
+        .filter({ hasText: '取消关注' })
+        .getByRole('button', { name: btnName });
+      let button = (await scoped.count()) === 1 ? scoped : (await explicit.count()) === 1 ? explicit : null;
+      if (!button && (await fallbackScoped.count()) > 0) {
+        const uniqueSame = await fallbackScoped.evaluateAll((els) => new Set(els).size === 1);
+        if (uniqueSame) button = fallbackScoped.first();
+      }
       if (button) {
         await checkOwner(page);
         if (protectedAccounts().has(item.sec_uid) || !(await stillPending())) return failure('确认前标记已变化');

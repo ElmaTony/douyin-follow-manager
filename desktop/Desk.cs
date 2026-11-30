@@ -21,7 +21,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.4.0")]
+[assembly: AssemblyVersion("0.5.5.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -48,11 +48,16 @@ namespace FollowDesk {
         }
     }
     public sealed class Snapshot { public string date {get;set;} public int count {get;set;} }
+    public sealed class AccountInspect {
+        public string role {get;set;} public bool alreadyBound {get;set;}
+        public string short_id {get;set;} public string sec_uid {get;set;}
+        public string nickname {get;set;} public string douyin_id {get;set;}
+    }
     public sealed class Overview {
         public LedgerRow[] ledger {get;set;} public Snapshot snapshot {get;set;} public bool canCompare {get;set;}
         public Dictionary<string,int?> galleries {get;set;} public string report {get;set;}
         public string mainOwner {get;set;} public string altOwner {get;set;}
-        public int? registry {get;set;} public int refollowAlerts {get;set;} public string[] warnings {get;set;}
+        public int? registry {get;set;} public int refollowAlerts {get;set;} public int? keepCount {get;set;} public string[] warnings {get;set;}
     }
     internal sealed class Desk {
         public readonly Window Window;
@@ -103,9 +108,12 @@ namespace FollowDesk {
             ExclusiveButton("Transfer",()=>Confirm("开始增量迁移？","将核对当前登录的两个账号，执行大号关注和小号取关。")
                 ? Run("增量迁移","transfer") : Task.FromResult(0));
             LocalButton("Preview",()=>ListAction("Preview"));
+            LocalButton("ImportKeep",()=>ListAction("Keep"));
             foreach(var name in new[]{"Dry","Execute"}) {
                 string action=name; ExclusiveButton(name,()=>ListAction(action));
             }
+            ExclusiveButton("BindMain",()=>BindAccount("main"));
+            ExclusiveButton("BindAlt",()=>BindAccount("alt"));
             Get<Button>("Browse").Click+=(s,e)=>{
                 var dialog=new OpenFileDialog {Filter="决定名单与清单 (*.txt;*.tsv;*.csv)|*.txt;*.tsv;*.csv|所有文件 (*.*)|*.*",CheckFileExists=true};
                 if(dialog.ShowDialog(Window)==true) Get<TextBox>("ListFile").Text=dialog.FileName;
@@ -319,10 +327,20 @@ namespace FollowDesk {
             Controls();
         }
         Task ListAction(string action) {
-            string file=Get<TextBox>("ListFile").Text.Trim().Trim('"');
-            if(!Path.IsPathRooted(file)) file=Path.Combine(root,file);
+            string raw=Get<TextBox>("ListFile").Text.Trim().Trim('"');
+            if(raw=="") throw new IOException("请先选择决定名单或 CSV 清单。");
+            string file;
+            try {
+                file=Path.IsPathRooted(raw)?raw:Path.Combine(root,raw);
+                file=Path.GetFullPath(file);
+            } catch(ArgumentException) {
+                throw new IOException("名单路径格式无效，请重新选择文件。");
+            }
             if(!File.Exists(file)) throw new IOException("请选择存在的决定名单或 CSV 清单。");
-            file=Path.GetFullPath(file);
+            if(action=="Keep") {
+                if(!Confirm("确认导入永久保留名单？","名单："+file+"\n将把名单中标为「保留」的账号加入永久保留名单（user_keep_list.json），并自动移出重关提醒。")) return Task.FromResult(0);
+                return Run("导入永久保留名单","keep","import",file);
+            }
             string limit=Get<TextBox>("Limit").Text.Trim(); int n;
             if(limit!="" && (!int.TryParse(limit,NumberStyles.None,CultureInfo.InvariantCulture,out n) || n<1))
                 throw new ArgumentException("本次处理上限须为正整数，或留空处理全部候选。");
@@ -333,6 +351,56 @@ namespace FollowDesk {
                 args.Add("--execute");
             }
             return Run(action=="Preview"?"本地名单预览":action=="Dry"?"在线核对名单":"执行大号取关",args.ToArray());
+        }
+        async Task BindAccount(string role) {
+            if(busy || galleryOpen || refreshing) return;
+            string label=role=="main"?"目标大号":"来源小号";
+            string title="登录 / 绑定"+label;
+            busy=true; stopping=false; Controls(); Status(title+" · 请在浏览器中登录");
+            lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
+            Get<RadioButton>("NavLog").IsChecked=true;
+            Action<string> output=line=>{ lines.Enqueue(line); };
+            try {
+                int loginCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--login"},output,output);
+                if(stopping || closeRequested) {
+                    Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
+                }
+                if(loginCode!=0) {
+                    Status(title+" · 失败（退出码 "+loginCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+loginCode+"）"); return;
+                }
+                Status(title+" · 正在核验登录身份");
+                var inspectLines=new List<string>();
+                int inspectCode=await runner.Run(
+                    new[]{"scripts/run.mjs","setup",role,"--inspect"},
+                    line=>{ inspectLines.Add(line); },
+                    output);
+                if(stopping || closeRequested) {
+                    Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
+                }
+                if(inspectCode!=0) {
+                    Status(title+" · 失败（退出码 "+inspectCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+inspectCode+"）"); return;
+                }
+                string jsonLine=inspectLines.LastOrDefault(l=>l!=null && l.TrimStart().StartsWith("{",StringComparison.Ordinal));
+                var info=jsonLine==null?null:new JavaScriptSerializer().Deserialize<AccountInspect>(jsonLine);
+                if(info==null || String.IsNullOrEmpty(info.short_id)) {
+                    Status(title+" · 失败"); lines.Enqueue("未能读取到登录账号信息，请重试。"); return;
+                }
+                if(!info.alreadyBound) {
+                    string detail="检测到当前登录账号：\n昵称："+(info.nickname??"")+"\n抖音号："+(info.douyin_id??"")+"\n内部编号："+info.short_id+"\n\n确认将此账号绑定为"+label+"？";
+                    if(!Confirm("确认绑定"+label+"？",detail)) {
+                        lines.Enqueue("已取消绑定"+label+"。"); Status(title+" · 已取消"); return;
+                    }
+                }
+                int confirmCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--confirm",info.short_id},output,output);
+                string result=stopping?"已中止":confirmCode!=0?"失败（退出码 "+confirmCode+"）":"已完成";
+                Status(title+" · "+result); lines.Enqueue(title+" · "+result);
+            } catch(Exception ex) {
+                Status(title+" · 启动或执行失败"); lines.Enqueue(ex.Message);
+            } finally {
+                Flush(); busy=false; stopping=false; Controls();
+            }
+            if(closeRequested) { if(!galleryOpen && !windowClosed) GC.KeepAlive(Window.Dispatcher.BeginInvoke(new Action(Window.Close))); }
+            else if(!windowClosed) await Refresh();
         }
         async Task RunGallery(string title,string role) {
             if(busy || galleryOpen || refreshing) return;
@@ -424,10 +492,11 @@ namespace FollowDesk {
             Get<TextBlock>("Following").Text=snap==null?"—":snap.count.ToString("N0");
             Get<TextBlock>("LedgerCount").Text=data==null || data.ledger==null?"—":data.ledger.Length.ToString("N0");
             Get<TextBlock>("RegistryCount").Text=data==null || !data.registry.HasValue?"—":data.registry.Value.ToString("N0");
+            ((System.Windows.Documents.Run)Window.FindName("KeepCount")).Text=data==null || !data.keepCount.HasValue?"—":data.keepCount.Value.ToString("N0");
             Get<TextBlock>("Snapshot").Text="关注快照尚不可用";
             var notices=new List<string>();
-            if(snap!=null) {
-                var when=DateTimeOffset.Parse(snap.date,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind);
+            DateTimeOffset when;
+            if(snap!=null && DateTimeOffset.TryParse(snap.date,CultureInfo.InvariantCulture,DateTimeStyles.RoundtripKind,out when)) {
                 Get<TextBlock>("Snapshot").Text="大号关注快照　"+when.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
                 if(DateTimeOffset.Now-when>TimeSpan.FromHours(72)) notices.Add("关注快照超过 72 小时，画廊展示采集时的状态。");
             }

@@ -14,9 +14,10 @@ const fresh = JSON.parse(fs.readFileSync(IN, 'utf8')).list;
 const rows = loadLedger();
 const bySec = new Map(rows.map((r) => [r.sec_uid, r]));
 const registry = readJson('data/unfollow_registry.json')?.entries || {};
-let nextIdx = Math.max(0, ...rows.map((r) => r.idx)) + 1;
+let nextIdx = rows.reduce((max, r) => (r.idx > max ? r.idx : max), 0) + 1;
 const addedRows = [], refollowedRows = [];
 for (const it of fresh) {
+  if (!it?.sec_uid) continue;
   const known = bySec.get(it.sec_uid);
   if (known) {
     if (it.nickname) {

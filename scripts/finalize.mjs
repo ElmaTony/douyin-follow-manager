@@ -14,7 +14,9 @@ const rows = loadLedger();
 toCsv(rows, path.join(dataDir, 'ledger.csv'));
 
 // 读取 verify 实际状态
-const vj = JSON.parse(fs.readFileSync(path.join(dataDir, 'verify.json'), 'utf8'));
+const verifyFile = path.join(dataDir, 'verify.json');
+if (!fs.existsSync(verifyFile)) throw new Error('缺少终验结果 data/verify.json，请先运行 final_verify.mjs');
+const vj = JSON.parse(fs.readFileSync(verifyFile, 'utf8'));
 const vmap = new Map(vj.rows.map((r) => [r.idx, r]));
 
 // 逐条核对表

@@ -6,6 +6,7 @@ const overflow=(size,vp)=>Math.max(0,(size-vp)/2);
 const maxTranslate=(fit,vp,scale)=>overflow(fit*scale,vp)*Math.min(1,Math.max(0,(scale-SNAP_MIN_SCALE)/0.95));
 function activeImg(){return lbRunway.querySelector('.slide[data-i="'+lb.idx+'"] img')}
 function fitRects(){const img=activeImg();const vr=lbView.getBoundingClientRect();
+  if(!img)return {w:1,h:1,cx:vr.left+vr.width/2,cy:vr.top+vr.height/2,maxScale:MIN_MAX_SCALE,vw:vr.width,vh:vr.height};
   const w=img.offsetWidth||1,h=img.offsetHeight||1;
   return {w,h,cx:vr.left+vr.width/2,cy:vr.top+vr.height/2,maxScale:Math.max((img.naturalWidth||w)/w,MIN_MAX_SCALE),vw:vr.width,vh:vr.height};}
 function applyT(animate){
@@ -27,11 +28,13 @@ function setScale(target,pointer,animate){
   lb.scale=target;applyT(animate!==false);
 }
 const skippedInPreview = new Set();
+let lbOpen = false;
 function openLb(sec,idx){
   const d=byId.get(sec);if(!d||!(d.covers||[]).length)return;
   if(lb.sec!==sec) lbRunway.replaceChildren();
   document.getElementById('lbZoom').classList.remove('on');
   lb.sec=sec;lb.idx=Math.min(idx,d.covers.length-1);lb.scale=1;lb.tx=0;lb.ty=0;lb.idealTx=0;lb.idealTy=0;lb.drag=null;lb.moved=false;
+  lbOpen=true;
   if(!lbEl.open) lbEl.showModal();
   renderLb();document.body.style.overflow='hidden';
 }
@@ -87,10 +90,10 @@ async function markAndAdvance(mark) {
   }
   if (next) openLb(next.sec_uid,0);
   else {
-    closeLb();
     const remaining = visible.filter(d=>!d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid)).length;
     const skipped=visible.filter(d=>skippedInPreview.has(d.sec_uid) && !markOf(d.sec_uid)).length;
     const left=[skipped ? '暂跳 '+skipped+' 位' : '',remaining ? '无封面未标 '+remaining+' 位' : ''].filter(Boolean);
+    closeLb();
     toast(left.length ? '本次连续预览结束，'+left.join('，') : '当前结果中的未标账号已审完');
   }
 }
@@ -105,19 +108,28 @@ $('lbUndo').addEventListener('click',e=>{ if(e.detail<=1) undoDecision(true); })
 lbEl.addEventListener('keydown',e=>{
   if(e.repeat && ['Enter',' '].includes(e.key) && e.target.closest('.lb-review button')) e.preventDefault();
 });
-function closeLb(){lbEl.close()}
-lbEl.addEventListener('close',()=>{
-  if (lbEl.open) return;
-  skippedInPreview.clear();
-  document.body.style.overflow=''; lbRunway.replaceChildren(); lb.drag=null;
-  const row=$('content').querySelector('[data-sec="'+CSS.escape(lb.sec)+'"]');
+function focusAfterLbClose(){
+  const row=lb.sec?$('content').querySelector('[data-sec="'+CSS.escape(lb.sec)+'"]'):null;
   const cover=row?.querySelectorAll('.cover')[Math.min(lb.idx,2)] || row?.querySelector('.cover');
   if (cover) { cover.focus({preventScroll:true}); cover.scrollIntoView({block:'nearest'}); }
   else {
-    const fallback=$('content').querySelector('.card .cover, .card [data-mark]') || $('markFilter');
+    const fallback=$('content').querySelector('.card .cover, .card [data-mark]:not(:disabled)') || $('markFilter');
     fallback?.focus({preventScroll:true});
   }
-});
+}
+function finishCloseLb(){
+  if (lbEl.open) return;
+  if (lbOpen) {
+    lbOpen=false;
+    skippedInPreview.clear();
+    document.body.style.overflow=''; lbRunway.replaceChildren(); lb.drag=null;
+    focusAfterLbClose();
+  } else if (!document.activeElement || document.activeElement===document.body) {
+    focusAfterLbClose();
+  }
+}
+function closeLb(){lbEl.close();finishCloseLb();}
+lbEl.addEventListener('close',finishCloseLb);
 function move(delta){
   const d=byId.get(lb.sec);if(!d)return;
   const n=(d.covers||[]).length;const ni=lb.idx+delta;if(ni<0||ni>=n)return;
@@ -138,7 +150,7 @@ lbView.addEventListener('click',e=>{
 });
 lbEl.addEventListener('wheel',e=>{
   if(!lbEl.open)return;
-  e.preventDefault();if(activeImg()?.hidden)return;const f=fitRects();
+  e.preventDefault();const img=activeImg();if(!img||img.hidden)return;const f=fitRects();
   const z=Math.exp(-e.deltaY*WHEEL_SENSITIVITY);
   setScale(Math.min(Math.max(lb.scale*z,1),f.maxScale),{clientX:e.clientX,clientY:e.clientY},false);
 },{passive:false});
@@ -168,5 +180,5 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowLeft'){e.preventDefault();move(-1)}
   else if(e.key==='ArrowRight'){e.preventDefault();move(1)}
   else if(e.key==='Home'){e.preventDefault();move(-lb.idx)}
-  else if(e.key==='End'){e.preventDefault();move(byId.get(lb.sec).covers.length-1-lb.idx)}
+  else if(e.key==='End'){e.preventDefault();const n=byId.get(lb.sec)?.covers?.length||0;if(n)move(n-1-lb.idx)}
 });

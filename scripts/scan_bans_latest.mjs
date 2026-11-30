@@ -100,7 +100,7 @@ try {
     }
     if (fetched) {
       updated++;
-      if (updated % 20 === 0) save();
+      if (updated % 5 === 0) save();
       await sleep(1100 + Math.floor(Math.random() * 500));
     }
     if (out.length % 30 === 0) log('进度 ' + out.length + '/' + targets.size);

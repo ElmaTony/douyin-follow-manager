@@ -22,18 +22,21 @@ const nodeMajor = Number(process.versions.node.split('.')[0]);
 add(nodeMajor >= 20 ? 'PASS' : 'FAIL', 'Node 运行时', `${process.version} (要求 >=20)`);
 for (const a of ['main', 'alt']) {
   const p = path.join(PROJ, 'profiles', a);
-  add(binding(a) && fs.existsSync(p) ? 'PASS' : 'WARN', a + ' 账号绑定', binding(a) ? '已绑定' : '请先运行账号设置');
+  const bound = binding(a);
+  if (bound && fs.existsSync(p)) add('PASS', a + ' 账号绑定', '已绑定');
+  else if (bound) add('WARN', a + ' 账号绑定', '已绑定但缺少浏览器目录 profiles/' + a);
+  else add('WARN', a + ' 账号绑定', a === 'alt' ? '未绑定（仅双账号迁移需要）' : '请先运行账号设置');
 }
 
 // ---------- 2. 核心数据 ----------
 const ledger = j(path.join(DATA, 'ledger.json'));
 if (Array.isArray(ledger)) {
-  const idxs = ledger.map((r) => r.idx);
-  const dup = idxs.length - new Set(idxs).size;
-  const dupSec = ledger.length - new Set(ledger.map((r) => r.sec_uid)).size;
-  const badRows = ledger.filter((r) => !r.sec_uid || !r.idx).length;
+  const idxs = ledger.map((r) => r?.idx).filter((n) => Number.isInteger(n));
+  const dup = ledger.length - new Set(idxs).size;
+  const dupSec = ledger.length - new Set(ledger.map((r) => r?.sec_uid).filter(Boolean)).size;
+  const badRows = ledger.filter((r) => !r || typeof r !== 'object' || !r.sec_uid || !r.idx).length;
   add(dup === 0 && dupSec === 0 && badRows === 0 ? 'PASS' : 'FAIL', '台账 ledger.json',
-    `${ledger.length} 条, 重复idx ${dup}, 重复账号 ${dupSec}, 缺字段 ${badRows}, 最大idx ${Math.max(0, ...idxs)}`);
+    `${ledger.length} 条, 重复idx ${dup}, 重复账号 ${dupSec}, 缺字段 ${badRows}, 最大idx ${idxs.reduce((m, x) => (x > m ? x : m), 0)}`);
   const pending = ledger.filter(isLedgerPending);
   const held = ledger.filter(isLedgerHeld);
   const heldNote = held.length ? ` (另有 ${held.length} 条受限/挂起)` : '';
@@ -50,11 +53,25 @@ if (reg && reg.entries && typeof reg.entries === 'object' && !Array.isArray(reg.
 const keep = j(path.join(DATA, 'user_keep_list.json'));
 add(Array.isArray(keep?.keeps) ? 'PASS' : 'FAIL', '保留名单', Array.isArray(keep?.keeps) ? `${keep.keeps.length} 人` : 'user_keep_list.json 缺失或格式错误');
 
-const snapLatest = j(path.join(DATA, 'snapshot_latest.json'));
-if (snapLatest?.exported_at) {
-  const hours = (Date.now() - new Date(snapLatest.exported_at).getTime()) / 3600000;
-  add(hours < 72 ? 'PASS' : 'WARN', '最新快照', `${Object.keys(snapLatest.accounts || {}).length} 人, ${hours.toFixed(1)} 小时前`);
-} else add('WARN', '最新快照', 'snapshot_latest.json 缺失');
+const snapFile = path.join(DATA, 'snapshot_latest.json');
+const snapLatest = j(snapFile);
+const snapValid = Boolean(
+  snapLatest &&
+    typeof snapLatest === 'object' &&
+    !Array.isArray(snapLatest) &&
+    Number.isFinite(Date.parse(snapLatest.exported_at)) &&
+    snapLatest.accounts &&
+    typeof snapLatest.accounts === 'object' &&
+    !Array.isArray(snapLatest.accounts)
+);
+if (snapValid) {
+  const hours = (Date.now() - Date.parse(snapLatest.exported_at)) / 3600000;
+  add(hours < 72 ? 'PASS' : 'WARN', '最新快照', `${Object.keys(snapLatest.accounts).length} 人, ${hours.toFixed(1)} 小时前`);
+} else if (fs.existsSync(snapFile)) {
+  add('FAIL', '最新快照', 'snapshot_latest.json 格式损坏');
+} else {
+  add('WARN', '最新快照', 'snapshot_latest.json 缺失');
+}
 const susFile = path.join(DATA, 'suspects_latest.json');
 const susRaw = j(susFile);
 const susLatest = Array.isArray(susRaw) ? susRaw : [];
@@ -65,15 +82,15 @@ const banLatest = banOk ? banRaw : [];
 add(banOk ? 'PASS' : 'FAIL', '处罚核验(新)', banOk ? `${banLatest.length} 人, 处罚 ${banLatest.filter((b) => b.status === 'banned').length}` : 'ban_latest.json 缺失或格式错误');
 const verifiedAccounts = new Map(banLatest.map((b) => [b.sec_uid, b]));
 const bannedLatest = new Set(banLatest.filter((b) => b.status === 'banned').map((b) => b.sec_uid));
-const accs = Object.entries(snapLatest?.accounts || {});
+const accs = Object.entries(snapValid ? snapLatest.accounts : {});
 
 // ---------- 3. 画廊产物 ----------
-const asOf = Number.isFinite(Date.parse(snapLatest?.exported_at)) ? snapshotTime(snapLatest) : null;
+const asOf = snapValid ? snapshotTime(snapLatest) : null;
 const freshWorks = new Map(banLatest.map((b) => [b.sec_uid, b.works_fresh]));
 const expReview = accs.filter(([sec, a]) => {
   const f = freshWorks.get(sec);
-  const w = typeof f === 'number' ? f : a.works; // 与生成器同口径: 优先 profile 核验值
-  return (w || 0) < 20;
+  const w = Number.isInteger(f) ? f : a.works; // 与生成器同口径: 优先 profile 核验值
+  return w == null || w < 20;
 }).length;
 const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid)).length;
 const previousAccounts = j(path.join(DATA, 'snapshot_previous.json'))?.accounts || {};
@@ -87,7 +104,7 @@ const gallerySpec = [
 ];
 for (const g of gallerySpec) {
   const p = path.join(DATA, g.file);
-  if (!fs.existsSync(p)) { add(snapLatest ? 'FAIL' : 'WARN', `画廊 ${g.file}`, '文件缺失'); continue; }
+  if (!fs.existsSync(p)) { add(snapValid ? 'FAIL' : 'WARN', `画廊 ${g.file}`, '文件缺失'); continue; }
   const h = fs.readFileSync(p, 'utf8');
   let count = null;
   try { count = galleryPayload(h).data.length; } catch {}

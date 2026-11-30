@@ -3,7 +3,7 @@
     "playwright-core": "1.63.0"
   },
   "name": "douyin-follow-manager",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "engines": {
     "node": ">=20"
   },

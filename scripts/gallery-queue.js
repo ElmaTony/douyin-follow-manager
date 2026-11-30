@@ -23,9 +23,10 @@ function countSelected() {
 function drawPreview(rows,previous) {
   previewRows=rows;
   $('queueRows').innerHTML=rows.map((d,i)=>{
-    const saved=localStorage.getItem(deferredKey+d.sec_uid);
+    let saved=null;
+    try { saved=localStorage.getItem(deferredKey+d.sec_uid); } catch {}
     const checked=saved!==JSON.stringify([snapshotAt,d.rev]) && (!previous || previous.get(d.sec_uid)===d.rev);
-    return '<li><label><input type="checkbox" '+(checked?'checked ':'')+'data-index="'+i+'"><span><strong>'+esc(d.nickname)+'</strong><small>抖音号 '+esc(d.douyin_id)+'</small></span></label></li>';
+    return '<li><label><input type="checkbox" '+(checked?'checked ':'')+'data-index="'+i+'"><span><strong>'+esc(d.nickname)+'</strong><small>抖音号 '+esc(d.douyin_id || '—')+'</small></span></label></li>';
   }).join('');
   $('queueConfirm').hidden=!rows.length;
   countSelected();
@@ -60,7 +61,7 @@ function showQueueResult() {
   const retry=queueJob.stamp===snapshotAt && rows.some(d=>unresolved(d.code) && pending.has(d.sec) && (recordFor(d.sec)?.rev || 'legacy')===d.rev);
   $('queueTitle').textContent=queueJob.running?'正在处理取关':'上批取关结果';
   $('queueHint').textContent='共 '+rows.length+' 位 · 已确认未关注 '+done+' 位'+(failed?' · 未完成 '+failed+' 位':'');
-  $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id)+'</small></span><em>'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
+  $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em>'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
   $('queueMessage').textContent=queueJob.message || (queueJob.running?'可以继续审阅或切换画廊。请保持审阅浏览器打开。':'已核实的结果已写入本机取关登记表。');
   $('queuePrevious').hidden=queueJob.running || !retry;
   $('queuePrevious').textContent='全部待取关';
@@ -91,8 +92,11 @@ $('openQueue').onclick=async()=>{
 };
 function rememberChoice(box) {
   const d=previewRows[Number(box.dataset.index)];
-  if (box.checked) localStorage.removeItem(deferredKey+d.sec_uid);
-  else localStorage.setItem(deferredKey+d.sec_uid,JSON.stringify([snapshotAt,d.rev]));
+  if (!d) return;
+  try {
+    if (box.checked) localStorage.removeItem(deferredKey+d.sec_uid);
+    else localStorage.setItem(deferredKey+d.sec_uid,JSON.stringify([snapshotAt,d.rev]));
+  } catch {}
 }
 $('queueRows').addEventListener('change',event=>{
   if (queueMode!=='preview') return;

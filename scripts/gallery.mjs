@@ -32,7 +32,7 @@ function addEvidence(rows, key, protectedIds) {
   const membership = new Map(), union = [];
   for (const [sec, account] of Object.entries(snap.accounts)) {
     const check = verified.get(sec), banned = check?.status === 'banned';
-    const works = check?.works_fresh ?? account.works;
+    const works = Number.isInteger(check?.works_fresh) ? check.works_fresh : account.works;
     const low = works == null || works < 20;
     const activity = !banned && staleAtSnapshot(account,asOf,check,previous?.accounts?.[sec]);
     const change = !banned && changes.get(sec);
@@ -83,6 +83,7 @@ function addEvidence(rows, key, protectedIds) {
           JSON.stringify(old.captions) !== JSON.stringify(account.captions)) row.changes.push('文案样本变化');
     }
     if (Number.isInteger(check?.works_fresh)) row.works = check.works_fresh;
+    if (check?.secret) row.secret = true;
     if (check?.works_fresh != null && check.works_fresh !== account.works) {
       row.changeFacts.push('本次列表显示 '+(account.works ?? '未知')+'，主页核验 '+check.works_fresh+' 部作品');
     }
@@ -156,7 +157,7 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
     <button id="lbSkip" title="这次预览暂跳过，保留现有标记">暂跳下一位</button><button id="lbKeep" title="标记后打开当前结果中下一个有封面的未标账号">标保留并看下一位</button>
     <button id="lbUnf" title="只写入审阅名单，标记后打开下一位有封面的未标账号">标取关并看下一位</button></div>
   <div class="view" id="lbView"><div class="runway" id="lbRunway"></div></div>
-  <div class="bottom"><div class="attr"><span id="lbAttr"></span> <a id="lbWork" target="_blank" rel="noopener" hidden>打开原作 ↗</a></div><div class="navpill"><button id="lbPrev" aria-label="上一张">‹</button><span id="lbPos"></span><button id="lbNext" aria-label="下一张">›</button></div>
+  <div class="bottom"><div class="attr"><span id="lbAttr"></span> <a id="lbWork" target="_blank" rel="noopener noreferrer" hidden>打开原作 ↗</a></div><div class="navpill"><button id="lbPrev" aria-label="上一张">‹</button><span id="lbPos"></span><button id="lbNext" aria-label="下一张">›</button></div>
     <div class="tip">滚轮缩放 · 双击放大 · 拖拽平移 · ← → 切换</div></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>

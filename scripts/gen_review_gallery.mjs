@@ -10,27 +10,29 @@ const snap = readJson('data/snapshot_latest.json');
 if (!snap) { console.error('缺少 snapshot_latest.json'); process.exit(1); }
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
 const banMap = new Map(bans.map((b) => [b.sec_uid, b]));
+const pend = readJson('data/review_pending.json') || { pending: [] };
+const pendSet = new Set((pend.pending || []).map((p) => p.sec_uid));
 let preset = [];
 try { preset = JSON.parse(fs.readFileSync('data/gallery_preset_keep.json', 'utf8')); } catch {}
 
 const candidates = Object.entries(snap.accounts).filter(([sec, a]) => {
   const fresh = banMap.get(sec)?.works_fresh;
-  const works = typeof fresh === 'number' ? fresh : a.works;
-  return (works || 0) < 20; // 优先用 profile 接口核验过的作品数
+  const works = Number.isInteger(fresh) ? fresh : a.works;
+  return works == null || works < 20; // 优先用 profile 接口核验过的作品数
 });
 const nBanned = candidates.filter(([sec]) => banMap.get(sec)?.status === 'banned').length;
 
 const data = candidates.map(([sec, a]) => {
   const b = banMap.get(sec) || {};
   const banned = b.status === 'banned';
-  const worksEff = typeof b.works_fresh === 'number' ? b.works_fresh : a.works;
+  const worksEff = Number.isInteger(b.works_fresh) ? b.works_fresh : a.works;
   const uncertain = lowWorksUncertainty(a,b);
   const caps = (a.captions || []).slice(0, 2);
   return {
     sec_uid: sec, nickname: a.nickname, douyin_id: a.douyin_id,
     works: worksEff, followers: a.followers,
     covers: a.covers || [], captions: a.captions || [], secret: !!(b.secret || 0),
-    tags: banned || uncertain ? [] : (worksEff === 0 ? ['0 作品'] : []),
+    tags: banned || uncertain ? [] : [...(worksEff === 0 ? ['0 作品'] : []), ...(pendSet.has(sec) ? ['本轮暂缓'] : [])],
     badgeFix: banned ? '异常保留' : uncertain,
     banned, uncertain:!banned && Boolean(uncertain),
     noneText: worksEff === 0 ? '无作品可见' : '封面未取到',

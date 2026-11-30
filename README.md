@@ -4,7 +4,7 @@
   <p><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
   <p><strong>在 Windows 上安全审阅、整理和迁移自己的抖音关注列表。</strong></p>
   <p>采集大号关注快照与近期作品，从低作品、停更与改名转向三个维度筛选复核，支持画廊内直连取关与双账号增量迁移。</p>
-  <p><a href="#下载">下载 v0.5.4</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
+  <p><a href="#下载">下载 v0.5.5</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
   <img src="assets/dashboard.png" width="840" alt="示例工作台，显示迁移进度及三个审阅画廊">
   <p><sub>截图中的账号、数量和迁移结果均为虚构示例。</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | 平台 | 下载 | 运行环境 |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.4/douyin-follow-manager-0.5.4-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.4/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.5/douyin-follow-manager-0.5.5-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.5/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
 
 ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playwright Core 依赖，完整解压到可写目录即可运行。源码归档与历史发行版可在 [Releases 页面](https://github.com/ElmaTony/douyin-follow-manager/releases)查看。
 
@@ -24,13 +24,13 @@ ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playw
 | **工作台** | 展示大号关注快照时间与人数、迁移完成率、受限保留数、取关登记数、自检概要与重关提醒。 |
 | **审阅画廊** | 自动生成「低作品（&lt; 20）」「停更（&gt; 30 天）」「改名与内容转向」三套本地画廊；支持作品灯箱、标记同步与画廊内直连核验取关。 |
 | **迁移台账** | 按昵称、抖音号、状态标签或备注搜索，筛选待处理记录，支持一键重置可重试异常挂起项。 |
-| **账号操作** | 导入 TXT/TSV/CSV 决定名单执行本地预览、在线核对与分批取关；发起双账号增量迁移；刷新与确认取关登记表。 |
+| **账号操作** | 导入 TXT/TSV/CSV 决定名单执行本地预览、在线核对与分批取关，或导入「保留」项至永久保留名单；发起浏览器登录/绑定账号与双账号增量迁移；刷新与确认取关登记表。 |
 | **任务记录** | 实时查看任务输出日志、警告汇总、失败原因与自检报告，支持随时安全中止运行中的任务。 |
 
 ## 快速开始
 
 1. 安装 [Node.js](https://nodejs.org/)（20 或更高版本）和 [Google Chrome](https://www.google.com/chrome/)，并将 Windows ZIP 完整解压到可写目录。
-2. 在解压目录打开 PowerShell，运行下方第一条命令登录并确认绑定用于审阅的**目标大号**；仅当需要在两个账号间迁移关注时，才运行第二条命令绑定**来源小号**。
+2. 双击启动 `关序.exe`，在 **账号操作** 页面点击 **登录 / 绑定大号…**（仅需迁移小号关注时再点击 **登录 / 绑定小号…**），在打开的浏览器窗口登录对应账号并关闭浏览器即可自动核对并确认绑定；也可在 PowerShell 运行下方命令完成绑定：
 
    ~~~powershell
    node scripts/setup.mjs main
@@ -87,6 +87,7 @@ ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playw
 
 | 命令 | 用途 |
 | --- | --- |
+| `node scripts/run.mjs setup <main\|alt>` | 启动浏览器登录并绑定目标大号或来源小号 |
 | `node scripts/run.mjs check [--browser]` | 运行只读项目自检（`--browser` 额外验证无头浏览器启动本地测试页） |
 | `node scripts/run.mjs refresh` | 在线更新快照、处罚核验、三个画廊并联动刷新取关登记表 |
 | `node scripts/run.mjs rebuild` | 基于现有 `data/snapshot_latest.json` 重新分析并生成三套画廊 |
@@ -95,6 +96,7 @@ ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playw
 | `node scripts/run.mjs diff` | 对比最近两次完整快照并导出 `data/snapshot_changes.csv` |
 | `node scripts/run.mjs preview <名单>` | 本地预览四列决定名单或 CSV 清单待处理条目 |
 | `node scripts/run.mjs unfollow <名单> [--execute] [--limit N]` | 在线核对名单（加 `--execute` 执行取关，同名单支持 `--limit` 分批续跑） |
+| `node scripts/run.mjs keep [list\|import <名单>\|add <sec_uid...>\|remove <sec_uid...>]` | 查看、导入或维护永久保留名单（`data/user_keep_list.json`） |
 | `node scripts/run.mjs transfer` | 执行双账号增量迁移全流程（前置核对 → 合并 → 驱动 → 终验 → 汇总） |
 | `node scripts/run.mjs reset-held [--include-protected]` | 重置台账中的可重试异常或挂起记录并清理旧错误备注 |
 | `node scripts/run.mjs registry` | 拉取最新大号完整关注列表更新取关登记表并检测重新关注 |

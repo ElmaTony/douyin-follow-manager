@@ -29,10 +29,19 @@ for (const [kind,name] of files) {
   try { fs.readSync(fd,prefix,0,prefix.length,0); } finally { fs.closeSync(fd); }
   if (!prefix.toString('utf8').includes(templateTag)) needUpgrade.push(kind);
 }
-if (needUpgrade.length) {
+const suspectsStale = (() => {
   const snapFile = path.join(DATA, 'snapshot_latest.json');
+  if (!fs.existsSync(snapFile)) return false;
   const suspectsFile = path.join(DATA, 'suspects_latest.json');
-  if (fs.existsSync(snapFile) && (!fs.existsSync(suspectsFile) || fs.statSync(suspectsFile).mtimeMs < fs.statSync(snapFile).mtimeMs)) {
+  if (!fs.existsSync(suspectsFile)) return true;
+  const susTime = fs.statSync(suspectsFile).mtimeMs;
+  return ['snapshot_latest.json', 'snapshot_previous.json', 'ledger.json'].some((file) => {
+    const p = path.join(DATA, file);
+    return fs.existsSync(p) && fs.statSync(p).mtimeMs > susTime;
+  });
+})();
+if (needUpgrade.length) {
+  if (suspectsStale) {
     await import('./build_suspects_latest.mjs');
   }
   for (const kind of needUpgrade) await import('./gen_'+kind+'_gallery.mjs');

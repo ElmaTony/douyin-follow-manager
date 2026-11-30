@@ -67,7 +67,7 @@ try {
       : new Map();
 
   const out = [];
-  for (const t of rows) {
+  for (const [i, t] of rows.entries()) {
     const sig = rowSig(t);
     const prevRow = prevMap.get(t.idx);
     if (INCREMENTAL && isLedgerDone(t) && prevRow?.sig === sig && isFollowingStatus(prevRow.main_status) && prevRow.alt_status === 0) {
@@ -97,7 +97,7 @@ try {
       ...(deleted ? { deleted: true } : {}),
       sig,
     });
-    if (t.idx % 20 === 0) log(`进度 ${t.idx}/${rows.length}`);
+    if ((i + 1) % 20 === 0) log(`进度 ${i + 1}/${rows.length}`);
     await sleep(350 + Math.floor(Math.random() * 350));
   }
 

@@ -24,7 +24,7 @@ export function inspectProfileDom(page) {
   return page.evaluate(() => {
     const sec = (location.pathname.split('/user/')[1] || '').split('?')[0].replace(/\/$/, '');
     const rawId = document.body?.innerText?.match(/抖音号[:：]\s*([^\s｜|]+)/)?.[1] || '';
-    const id = rawId.replace(/IP属地[:：]?.*$/, '') || null;
+    const id = rawId.replace(/[·•]?(?:IP属地|属地|复制)[:：]?.*$/, '').replace(/[·•]+$/, '') || null;
     return { sec, id, title: document.title || '' };
   });
 }
@@ -103,24 +103,28 @@ export async function fetchFollowingList(
     }
     fails = 0;
     pageNo++;
-    if (!Array.isArray(res.followings) || ![0, 1, true, false].includes(res.has_more)) {
+    if (![0, 1, true, false].includes(res.has_more)) {
       throw new Error('关注列表返回不完整');
     }
-    for (const u of res.followings) {
+    const list = !res.has_more && res.followings === null ? [] : res.followings;
+    if (!Array.isArray(list)) {
+      throw new Error('关注列表返回不完整');
+    }
+    for (const u of list) {
       if (!u?.sec_uid) throw new Error('关注列表包含未识别账号');
       if (!map.has(u.sec_uid)) map.set(u.sec_uid, u);
     }
     hasMore = Boolean(res.has_more);
     onPage?.({
       pageNo,
-      pageItems: res.followings,
+      pageItems: list,
       totalLoaded: map.size,
       totalReported: res.total,
       hasMore,
     });
     if (!hasMore) break;
     const next = String(res.min_time ?? '');
-    if (!res.followings.length || !next || next === String(cursor)) break;
+    if (!list.length || !next || next === String(cursor)) break;
     cursor = next;
     const delay = typeof pageDelayMs === 'function' ? pageDelayMs() : pageDelayMs;
     if (delay > 0) await sleep(delay);

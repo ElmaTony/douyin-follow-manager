@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import { templateTag } from './gallery.mjs';
 import { confirmedStatus } from './account-checks.mjs';
 import { galleryPayload, normalizeFileUrl, snapshotTime, staleAtSnapshot } from './core.mjs';
-import { maxFollowingPages } from './douyin-api.mjs';
+import { fetchFollowingList, maxFollowingPages } from './douyin-api.mjs';
 
 const sources = fileURLToPath(new URL('.', import.meta.url));
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'douyin-offline-'));
@@ -108,7 +108,7 @@ export async function launch(which) {
         if (scene.failAfter != null && otherCalls > scene.failAfter) return {status_code:1};
         const raw = scene[which];
         const status = Array.isArray(raw) ? raw[Math.min(seqIndex[which]++, raw.length - 1)] : raw;
-        return {status_code:0,user:{sec_uid:new URL(url).searchParams.get('sec_user_id'),follow_status:status,nickname:scene.targetNickname ?? '测试',unique_id:scene.targetId ?? 'abc'}};
+        return {status_code:0,user:{sec_uid:new URL(url).searchParams.get('sec_user_id'),follow_status:status,nickname:scene.targetNickname ?? '测试',unique_id:scene.targetId ?? 'abc',short_id:scene.targetShortId ?? ''}};
       }});
       return fn(arg);
     }
@@ -895,4 +895,116 @@ test('refresh 发布联动更新取关登记表、保留名单豁免重关告警
   const regAfter = JSON.parse(read('unfollow_registry.json'));
   assert.equal(regAfter.refollow_alerts.length, 0);
   assert.ok(!regAfter.entries['user-alert']);
+});
+
+test('空白昵称拦截、干跑风控暂停与零关注空列表边界', async () => {
+  reset();
+  write('blank-nick.csv', '昵称,抖音号,sec_uid\n"　 ",abc,' + sec + '\n');
+  const blocked = run('batch_unfollow', { allowClick: true, main: 1 }, ['--list', 'data/blank-nick.csv', '--execute']);
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /空的昵称或抖音号/);
+  untouched();
+
+  write('dry-risk.csv', '昵称,抖音号,sec_uid\n测试,abc,' + sec + '\n');
+  const dryRisk = run('batch_unfollow', { main: 1, path: '/user/other', bodyText: '请完成滑动验证' }, ['--list', 'data/dry-risk.csv']);
+  assert.notEqual(dryRisk.status, 0);
+  assert.match(dryRisk.stderr, /平台要求验证/);
+  untouched();
+
+  const mockEmptyPage = {
+    evaluate: async (fn, arg) => {
+      globalThis.fetch = async () => ({
+        json: async () => ({ status_code: 0, has_more: 0, followings: null, total: 0 }),
+      });
+      return fn(arg);
+    },
+  };
+  const emptyList = await fetchFollowingList(mockEmptyPage, 'sec-empty', 0, { pageDelayMs: () => 0 });
+  assert.deepEqual(emptyList, []);
+  await assert.rejects(fetchFollowingList(mockEmptyPage, 'sec-nonempty', 1, { pageDelayMs: () => 0 }), /关注列表未完整导出/);
+});
+
+test('transfer 主页核对遇风控立即暂停，且支持修改自定义抖音号后凭 short_id 在线复核', () => {
+  reset();
+  const riskRes = run('transfer', { allowClick: true, path: '/user/other', bodyText: '请完成滑动验证', main: 0 });
+  assert.equal(riskRes.status, 0, riskRes.stderr);
+  assert.equal(JSON.parse(read('ledger.json'))[0].main_follow, 'risk_paused');
+  untouched();
+
+  reset();
+  write('ledger.json', [{
+    idx: 1, sec_uid: sec, douyin_id: 'old_custom_id', legacy_short_id: 'short_123',
+    nickname: '旧名甲', main_follow: '', alt_unfollow: '',
+  }]);
+  const renamedId = run('transfer', {
+    allowClick: true,
+    main: [0, 1],
+    alt: [1, 0],
+    docTitle: '新名甲的抖音',
+    bodyText: '抖音号：new_custom_id·IP属地：北京',
+    targetNickname: '新名甲',
+    targetId: 'new_custom_id',
+    targetShortId: 'short_123',
+  });
+  assert.equal(renamedId.status, 0, renamedId.stderr);
+  const doneRow = JSON.parse(read('ledger.json'))[0];
+  assert.equal(doneRow.alt_unfollow, 'done');
+  assert.equal(doneRow.douyin_id, 'new_custom_id');
+  assert.equal(doneRow.nickname, '新名甲');
+  assert.deepEqual(doneRow.former_nicknames, ['旧名甲']);
+});
+
+test('名单兼容 Excel 空行与英文列名，永久保留导入/增删与重关消除告警工作正常', () => {
+  reset();
+  write('en-ledger.csv', 'idx,nickname,sec_uid,douyin_id\r\n1,英文表头甲,en-u1,en_id_1\r\n,,,\r\n');
+  const prev = run('run', {}, ['preview', 'data/en-ledger.csv']);
+  assert.equal(prev.status, 0, prev.stderr);
+  assert.match(prev.stdout, /待处理 1 条/);
+  assert.match(prev.stdout, /英文表头甲/);
+
+  write('unfollow_registry.json', {
+    entries: { 'keep-target': { nickname: '旧重关', douyin_id: 'kt1', last_seen: '2026-01-01', unfollowed_since: '2026-01-02' } },
+    refollow_alerts: [{ sec_uid: 'keep-target', nickname: '旧重关', current_nickname: '保留目标' }],
+  });
+  write('mixed-decisions.txt', [
+    'keep-target\t保留目标\tkt1\t保留',
+    'unf-target\t取关目标\tut1\t取关',
+  ].join('\n'));
+  const imp = run('run', {}, ['keep', 'import', 'data/mixed-decisions.txt']);
+  assert.equal(imp.status, 0, imp.stderr);
+  assert.match(imp.stdout, /识别 1 条保留项.*新增 1 人/);
+  const keeps = JSON.parse(read('user_keep_list.json')).keeps;
+  assert.equal(keeps.length, 1);
+  assert.equal(keeps[0].sec_uid, 'keep-target');
+  const regAfterKeep = JSON.parse(read('unfollow_registry.json'));
+  assert.equal(regAfterKeep.refollow_alerts.length, 0);
+
+  write('conflict-decisions.txt', 'dup-1\t同名\td1\t保留\ndup-1\t同名\td1\t取关\n');
+  assert.notEqual(run('run', {}, ['keep', 'import', 'data/conflict-decisions.txt']).status, 0);
+
+  write('snapshot_latest.json', { exported_at: '2026-06-01T00:00:00Z', accounts: { 'snap-k': { nickname: '快照保留者', douyin_id: 'sk1' } } });
+  assert.equal(run('run', {}, ['keep', 'add', 'snap-k']).status, 0);
+  assert.equal(JSON.parse(read('user_keep_list.json')).keeps.length, 2);
+  assert.equal(run('run', {}, ['keep', 'remove', 'snap-k']).status, 0);
+  assert.equal(JSON.parse(read('user_keep_list.json')).keeps.length, 1);
+});
+
+test('doctor 对损坏快照准确报 FAIL，setup 支持非交互 --inspect 与 --confirm', () => {
+  reset();
+  write('snapshot_latest.json', {});
+  const docBad = run('doctor', {});
+  assert.equal(docBad.status, 1);
+  assert.match(docBad.stdout, /\[FAIL\] 最新快照/);
+
+  const inspected = run('run', {}, ['setup', 'main', '--inspect']);
+  assert.equal(inspected.status, 0, inspected.stderr);
+  const jsonLine = inspected.stdout.trim().split(/\r?\n/).find((l) => l.trim().startsWith('{'));
+  const info = JSON.parse(jsonLine);
+  assert.equal(info.role, 'main');
+  assert.equal(info.alreadyBound, true);
+  assert.equal(info.short_id, 'main-id');
+
+  const confirmed = run('run', {}, ['setup', 'main', '--confirm', 'main-id']);
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  assert.match(confirmed.stdout, /目标大号身份已确认/);
 });

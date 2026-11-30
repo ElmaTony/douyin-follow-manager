@@ -104,6 +104,7 @@ batchSize.addEventListener('change',()=>{
 $('btnRow').addEventListener('click', async e=>{
   if (copyingBatch || e.detail>1) return;
   const view=visible, batch=pendingBatch().slice(0,Number(batchSize.value));
+  if (!batch.length) { rowPos(); return; }
   if (batchSize.value==='1' && reuseProfile.checked && batch.length) {
     copyingBatch=true; rowPos();
     const start=cursor;
