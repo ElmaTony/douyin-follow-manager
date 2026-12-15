@@ -45,8 +45,32 @@ const suspectsStale = (dataDir) => {
   });
 };
 
+const syncExistingGalleries = (dataDir) => {
+  const snap = readJson(path.join(dataDir, 'snapshot_latest.json'));
+  const validSnap = Boolean(
+    snap &&
+      typeof snap === 'object' &&
+      !Array.isArray(snap) &&
+      Number.isFinite(Date.parse(snap.exported_at)) &&
+      snap.accounts &&
+      typeof snap.accounts === 'object' &&
+      !Array.isArray(snap.accounts)
+  );
+  if (!validSnap) return;
+  const galleryScripts = [
+    ['review_gallery.html', 'gen_review_gallery.mjs'],
+    ['stale_gallery.html', 'gen_stale_gallery.mjs'],
+    ['suspect_gallery.html', 'gen_suspect_gallery.mjs'],
+  ].filter(([file]) => fs.existsSync(path.join(dataDir, file)));
+  if (!galleryScripts.length) return;
+  if (galleryScripts.some(([file]) => file === 'suspect_gallery.html') && suspectsStale(dataDir)) {
+    run('build_suspects_latest.mjs');
+  }
+  for (const [, script] of galleryScripts) run(script);
+};
+
 const [cmd, ...rest] = process.argv.slice(2);
-if (cmd !== 'refresh' && cmd !== 'help' && cmd !== '--help' && fs.existsSync(path.join(ROOT,'data','.review-ready'))) {
+if (cmd && cmd !== 'refresh' && cmd !== 'help' && cmd !== '--help' && fs.existsSync(path.join(ROOT,'data','.review-ready'))) {
   console.error('上次在线更新的发布尚未完成，请先运行在线更新以完成发布。');
   process.exit(1);
 }
@@ -129,6 +153,7 @@ switch (cmd) {
       const target = subRest.find((a) => !a.startsWith('-'));
       if (!target) { console.error('用法: node run.mjs keep import <名单文件>'); process.exit(1); }
       const stats = importKeepFromFile(path.resolve(target), { dataDir });
+      if (stats.added > 0 || stats.updated > 0) syncExistingGalleries(dataDir);
       console.log(`已从名单识别 ${stats.matched} 条保留项（文件共 ${stats.fileTotal} 行）：新增 ${stats.added} 人，更新 ${stats.updated} 人，当前永久保留共 ${stats.total} 人。`);
     } else if (sub === 'add') {
       const ids = subRest.filter((a) => !a.startsWith('-'));
@@ -137,7 +162,7 @@ switch (cmd) {
       const ledgerRows = readJson(path.join(dataDir, 'ledger.json'));
       const bySec = new Map(Array.isArray(ledgerRows) ? ledgerRows.map((r) => [r.sec_uid, r]) : []);
       const entries = ids.map((id) => {
-        const snap = snapAccounts[id];
+        const snap = Object.hasOwn(snapAccounts, id) ? snapAccounts[id] : null;
         const row = bySec.get(id);
         return {
           sec_uid: id,
@@ -146,11 +171,13 @@ switch (cmd) {
         };
       });
       const stats = syncKeepEntries(entries, { dataDir });
+      if (stats.added > 0 || stats.updated > 0) syncExistingGalleries(dataDir);
       console.log(`已加入永久保留名单：新增 ${stats.added} 人，更新 ${stats.updated} 人，当前永久保留共 ${stats.total} 人。`);
     } else if (sub === 'remove') {
       const ids = subRest.filter((a) => !a.startsWith('-'));
       if (!ids.length) { console.error('用法: node run.mjs keep remove <sec_uid...>'); process.exit(1); }
       const stats = removeKeepIds(ids, { dataDir });
+      if (stats.removed > 0) syncExistingGalleries(dataDir);
       console.log(`已从永久保留名单移出 ${stats.removed} 人，剩余 ${stats.total} 人。`);
     } else {
       console.error('用法: node run.mjs keep [list | import <名单文件> | add <sec_uid...> | remove <sec_uid...>]');

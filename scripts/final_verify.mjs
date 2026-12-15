@@ -81,7 +81,7 @@ try {
       reused++;
       continue;
     }
-    const allowDeleted = t.main_follow === 'skip_restricted';
+    const allowDeleted = t.main_follow === 'skip_restricted' || (t.alt_unfollow === 'skip_not_following' && /不存在|注销/.test(t.note || ''));
     const sM = await safeStatus(m.page, t.sec_uid, 'main', allowDeleted);
     const sA = await safeStatus(a.page, t.sec_uid, 'alt', allowDeleted);
     if (!sM || !sA) {

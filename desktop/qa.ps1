@@ -151,7 +151,9 @@ try {
     $window.FindName('NavActions').IsChecked = $true
     Assert-Ui ($window.FindName('ImportKeep').IsEnabled) 'ImportKeep button should be enabled'
     Assert-Ui ($window.FindName('BindMain').IsEnabled -and $window.FindName('BindAlt').IsEnabled) 'Account binding buttons should be enabled'
-    Assert-Ui ($window.FindName('KeepCount').Text -eq '0') ("Expected initial KeepCount 0, got: " + $window.FindName('KeepCount').Text)
+    $keepData = Get-Content -LiteralPath (Join-Path $root 'data/user_keep_list.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $expectedKeepCount = ($keepData.keeps.Count).ToString('N0')
+    Assert-Ui ($window.FindName('KeepCount').Text -eq $expectedKeepCount) ("Expected initial KeepCount $expectedKeepCount, got: " + $window.FindName('KeepCount').Text)
     Save-Window (Join-Path $testDir 'actions.png')
     if ($useFixture) {
         $keepListFile = Join-Path $testDir 'keep-import.txt'

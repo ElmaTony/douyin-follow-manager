@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { binding, initialize } from './local-state.mjs';
+import { initialize } from './local-state.mjs';
 initialize();
 import { CHROME, PROJ, DATA } from './lib.mjs';
 
@@ -20,12 +20,34 @@ const j = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch 
 add(fs.existsSync(CHROME) ? 'PASS' : 'FAIL', 'Chrome 可执行', CHROME);
 const nodeMajor = Number(process.versions.node.split('.')[0]);
 add(nodeMajor >= 20 ? 'PASS' : 'FAIL', 'Node 运行时', `${process.version} (要求 >=20)`);
+const validBindings = {};
 for (const a of ['main', 'alt']) {
   const p = path.join(PROJ, 'profiles', a);
-  const bound = binding(a);
-  if (bound && fs.existsSync(p)) add('PASS', a + ' 账号绑定', '已绑定');
-  else if (bound) add('WARN', a + ' 账号绑定', '已绑定但缺少浏览器目录 profiles/' + a);
-  else add('WARN', a + ' 账号绑定', a === 'alt' ? '未绑定（仅双账号迁移需要）' : '请先运行账号设置');
+  const bindFile = path.join(DATA, 'account.' + a + '.json');
+  if (!fs.existsSync(bindFile)) {
+    add('WARN', a + ' 账号绑定', a === 'alt' ? '未绑定（仅双账号迁移需要）' : '请先运行账号设置');
+    continue;
+  }
+  const bound = j(bindFile);
+  const valid = Boolean(
+    bound &&
+      typeof bound === 'object' &&
+      !Array.isArray(bound) &&
+      typeof bound.sec_uid === 'string' &&
+      bound.sec_uid.trim() &&
+      typeof bound.short_id === 'string' &&
+      bound.short_id.trim()
+  );
+  if (!valid) {
+    add('FAIL', a + ' 账号绑定', '绑定文件损坏或缺少账号标识');
+    continue;
+  }
+  validBindings[a] = bound;
+  if (fs.existsSync(p)) add('PASS', a + ' 账号绑定', '已绑定');
+  else add('WARN', a + ' 账号绑定', '已绑定但缺少浏览器目录 profiles/' + a);
+}
+if (validBindings.main && validBindings.alt && validBindings.main.sec_uid === validBindings.alt.sec_uid) {
+  add('FAIL', '账号角色隔离', 'main 与 alt 不能绑定同一账号');
 }
 
 // ---------- 2. 核心数据 ----------
@@ -93,7 +115,8 @@ const expReview = accs.filter(([sec, a]) => {
   return w == null || w < 20;
 }).length;
 const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid)).length;
-const previousAccounts = j(path.join(DATA, 'snapshot_previous.json'))?.accounts || {};
+const prevRaw = j(path.join(DATA, 'snapshot_previous.json'));
+const previousAccounts = prevRaw?.accounts && typeof prevRaw.accounts === 'object' && !Array.isArray(prevRaw.accounts) ? prevRaw.accounts : {};
 const expStale = asOf === null ? null : accs.filter(([sec, account]) =>
   !bannedLatest.has(sec) && staleAtSnapshot(account, asOf, verifiedAccounts.get(sec), previousAccounts[sec])
 ).length;

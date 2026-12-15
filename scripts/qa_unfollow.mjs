@@ -165,9 +165,30 @@ try {
   assert.equal(recovered.running,false);
   await reopened.locator('#queueConfirm').click();
   assert.deepEqual(await reopened.evaluate(()=>previewRows.map(d=>d.sec_uid)),['sample-c']);
+  await context.close();
+  context=await chromium.launchPersistentContext(path.join(root,'browser'),{executablePath:CHROME,headless:true,serviceWorkers:'block'});
+  await context.route(/^https?:/,route=>route.abort());
+  const skippedPage=context.pages()[0];
+  const otherPage=await context.newPage();
+  await otherPage.goto(pathToFileURL(files[1]).href);
+  await attachGalleryUnfollow(context,files,{
+    verifyMain:async()=>{
+      await otherPage.locator('[data-sec="sample-c"] [data-mark="keep"]').click();
+      await skippedPage.waitForFunction(()=>readMarks()['sample-c']==='keep');
+    },
+    processUnfollow:async()=>{ throw new Error('标记已改为保留时不应调用取关'); }
+  });
+  await skippedPage.goto(pathToFileURL(files[0]).href);
+  await skippedPage.locator('#openQueue').click();
+  await skippedPage.locator('#queueConfirm').click();
+  await skippedPage.locator('#queueRows input').check();
+  await skippedPage.locator('#queueConfirm').click();
+  await skippedPage.waitForFunction(()=>!queueJob.running && queueJob.rows[0]?.sec==='sample-c' && queueJob.rows[0]?.code==='skipped');
+  assert.match(await skippedPage.locator('#queueHint').innerText(),/已跳过 1 位/);
+  await otherPage.close();
   assert.deepEqual(clicked,['sample-a','sample-b']);
   assert.deepEqual(errors,[]);
-  console.log('画廊内确认、跨页进度、排除与去重、过期标记、部分失败重试、登记与导出通过');
+  console.log('画廊内确认、跨页进度、排除与去重、过期标记、部分失败重试、标记变更跳过、登记与导出通过');
 } finally {
   if(context) await context.close();
   process.chdir(original);

@@ -11,8 +11,11 @@ const formatOwner = (b) => {
   const id = b.douyin_id || b.short_id;
   return b.nickname ? `${b.nickname} (${id})` : id;
 };
-const mainOwner = formatOwner(binding('main')), altOwner = formatOwner(binding('alt'));
-if (!mainOwner) warnings.push('首次使用请按 README 的「快速开始」或点击「登录 / 绑定大号」完成绑定。');
+const mainOwner = read('大号绑定', () => formatOwner(binding('main')));
+const altOwner = read('小号绑定', () => formatOwner(binding('alt')));
+if (!mainOwner && !fs.existsSync(path.join(dataDir, 'account.main.json'))) {
+  warnings.push('首次使用请按 README 的「快速开始」或点击「登录 / 绑定大号」完成绑定。');
+}
 const dir = dataDir;
 const pending = fs.existsSync(path.join(dir,'.review-ready'));
 if (pending) warnings.push('上次发布中断。请点击「在线更新审阅数据」完成发布。');

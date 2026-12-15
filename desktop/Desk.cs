@@ -21,7 +21,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.5.0")]
+[assembly: AssemblyVersion("0.5.6.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -69,6 +69,7 @@ namespace FollowDesk {
         readonly List<Button> exclusiveButtons = new List<Button>();
         readonly Dictionary<string,string> galleryButtons = new Dictionary<string,string> {{"Review","review"},{"Stale","stale"},{"Suspect","suspect"}};
         Overview data;
+        Task activeRefresh;
         bool busy, refreshing, refreshPending, stopping, galleryOpen, galleryStopping, closeRequested, windowClosed;
         internal Desk(string projectRoot) {
             root=projectRoot; runner=new TaskRunner(root); reader=new TaskRunner(root); galleryRunner=new TaskRunner(root);
@@ -256,8 +257,8 @@ namespace FollowDesk {
         void Status(string text) {
             Get<TextBlock>("Status").Text=text;
             string brush=text.Contains("失败")?"Danger":
-                text.Contains("提醒") || text.Contains("中止")?"Caution":
-                (busy || galleryOpen) && text.Contains("运行")?"Accent":"SageInk";
+                text.Contains("提醒") || text.Contains("中止") || text.Contains("取消")?"Caution":
+                (busy || galleryOpen) && !text.EndsWith("已完成")?"Accent":"SageInk";
             Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill=(Brush)Window.FindResource(brush);
         }
         void Controls() {
@@ -335,6 +336,10 @@ namespace FollowDesk {
                 file=Path.GetFullPath(file);
             } catch(ArgumentException) {
                 throw new IOException("名单路径格式无效，请重新选择文件。");
+            } catch(NotSupportedException) {
+                throw new IOException("名单路径格式无效，请重新选择文件。");
+            } catch(PathTooLongException) {
+                throw new IOException("名单路径格式无效，请重新选择文件。");
             }
             if(!File.Exists(file)) throw new IOException("请选择存在的决定名单或 CSV 清单。");
             if(action=="Keep") {
@@ -352,8 +357,13 @@ namespace FollowDesk {
             }
             return Run(action=="Preview"?"本地名单预览":action=="Dry"?"在线核对名单":"执行大号取关",args.ToArray());
         }
+        async Task WaitRefreshIfNeeded() {
+            var wait=activeRefresh;
+            if(refreshing && wait!=null) await wait;
+        }
         async Task BindAccount(string role) {
-            if(busy || galleryOpen || refreshing) return;
+            await WaitRefreshIfNeeded();
+            if(busy || galleryOpen || refreshing || windowClosed) return;
             string label=role=="main"?"目标大号":"来源小号";
             string title="登录 / 绑定"+label;
             busy=true; stopping=false; Controls(); Status(title+" · 请在浏览器中登录");
@@ -378,6 +388,7 @@ namespace FollowDesk {
                     Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
                 }
                 if(inspectCode!=0) {
+                    foreach(var l in inspectLines) lines.Enqueue(l);
                     Status(title+" · 失败（退出码 "+inspectCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+inspectCode+"）"); return;
                 }
                 string jsonLine=inspectLines.LastOrDefault(l=>l!=null && l.TrimStart().StartsWith("{",StringComparison.Ordinal));
@@ -389,6 +400,9 @@ namespace FollowDesk {
                     string detail="检测到当前登录账号：\n昵称："+(info.nickname??"")+"\n抖音号："+(info.douyin_id??"")+"\n内部编号："+info.short_id+"\n\n确认将此账号绑定为"+label+"？";
                     if(!Confirm("确认绑定"+label+"？",detail)) {
                         lines.Enqueue("已取消绑定"+label+"。"); Status(title+" · 已取消"); return;
+                    }
+                    if(stopping || closeRequested) {
+                        Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
                     }
                 }
                 int confirmCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--confirm",info.short_id},output,output);
@@ -403,7 +417,8 @@ namespace FollowDesk {
             else if(!windowClosed) await Refresh();
         }
         async Task RunGallery(string title,string role) {
-            if(busy || galleryOpen || refreshing) return;
+            await WaitRefreshIfNeeded();
+            if(busy || galleryOpen || refreshing || windowClosed) return;
             galleryOpen=true; galleryStopping=false; Controls(); Status(title+" · 正在运行");
             lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
             int warn=0;
@@ -426,7 +441,8 @@ namespace FollowDesk {
             else if(!windowClosed) await Refresh();
         }
         async Task Run(string title,params string[] args) {
-            if(busy || refreshing) return;
+            await WaitRefreshIfNeeded();
+            if(busy || refreshing || windowClosed) return;
             busy=true; stopping=false; Controls(); Status(title+" · 正在运行");
             lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
             if(args.Length==0 || args[0]!="open") Get<RadioButton>("NavLog").IsChecked=true;
@@ -467,7 +483,12 @@ namespace FollowDesk {
         }
         async Task Refresh() {
             if(busy || windowClosed) return;
-            if(refreshing) { refreshPending=true; return; }
+            if(activeRefresh!=null) { refreshPending=true; await activeRefresh; return; }
+            activeRefresh=RefreshLoop();
+            try { await activeRefresh; } finally { activeRefresh=null; }
+        }
+        async Task RefreshLoop() {
+            if(busy || windowClosed) return;
             do {
                 refreshPending=false;
                 refreshing=true; Controls();

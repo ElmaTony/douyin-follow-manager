@@ -17,6 +17,8 @@ const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'douyin-offline-'));
 const data = path.join(fixture, 'data');
 fs.mkdirSync(data);
 fs.mkdirSync(path.join(fixture,'scripts'));
+fs.mkdirSync(path.join(fixture,'desktop'));
+fs.copyFileSync(path.join(sources,'../desktop/status.mjs'),path.join(fixture,'desktop/status.mjs'));
 for (const name of ['local-state.mjs','account-checks.mjs','core.mjs','douyin-api.mjs','driver2.mjs','finalize.mjs','doctor.mjs','setup.mjs','rebuild_latest.mjs','unfollow_list.mjs','compare_snapshots.mjs','transfer.mjs','batch_unfollow.mjs','unfollow-action.mjs','final_verify.mjs','merge_incremental.mjs','read_suspect_state.mjs','prep_suspect_unfollow.mjs','sync_marks.mjs','preflight_incremental.mjs','update_registry.mjs','run.mjs','open_review_env.mjs','profile-tab.mjs','gallery-unfollow.mjs','gallery-queue.js','refresh_review.mjs',
   'snapshot_main.mjs','recent-works.mjs','topic-change.mjs','scan_bans_latest.mjs','build_suspects_latest.mjs','gallery.mjs','gallery.css','gallery-client.js','gallery-profiles.js', 'gallery-decisions.js',
   'gallery-lightbox.js','gen_review_gallery.mjs','gen_stale_gallery.mjs','gen_suspect_gallery.mjs']) {
@@ -105,7 +107,7 @@ export async function launch(which) {
         const readId = target || new URL(url).searchParams.get('sec_user_id') || '';
         fs.appendFileSync('reads', which + ' ' + readId + '\\n');
         otherCalls++;
-        if (scene.failAfter != null && otherCalls > scene.failAfter) return {status_code:1};
+        if (scene.failAfter != null && otherCalls > scene.failAfter) return {status_code:1,status_msg:scene.errMsg || ''};
         const raw = scene[which];
         const status = Array.isArray(raw) ? raw[Math.min(seqIndex[which]++, raw.length - 1)] : raw;
         return {status_code:0,user:{sec_uid:new URL(url).searchParams.get('sec_user_id'),follow_status:status,nickname:scene.targetNickname ?? '测试',unique_id:scene.targetId ?? 'abc',short_id:scene.targetShortId ?? ''}};
@@ -306,6 +308,7 @@ test('在线更新各阶段都成功才发布；采集失败保留原六个文�
   assert.notEqual(bad.status,0); for(const f of files) assert.equal(read(f),'original');
   const good=run('run',{...scene,posts:{status_code:0,aweme_list:[]}},['refresh']);
   assert.equal(good.status,0,good.stderr);
+  assert.equal(fs.existsSync(path.join(data,'snapshot_previous.json')),false,'首次在线更新不应生成空 snapshot_previous.json');
   assert.equal(JSON.parse(read('snapshot_latest.json')).accounts.user.fetch,'ok');
   for(const f of files.slice(3)) assert.ok(read(f).includes('gallery-data'));
   const ready=path.join(data,'.review-ready');fs.mkdirSync(ready);
@@ -784,8 +787,8 @@ test('reset-held 不重置已完成行，且能清理未挂起行的残留异常
   assert.equal(rows[2].main_follow, 'skip_restricted');
 });
 
-test('normalizeFileUrl 统一 Windows 本地路径大小写并移除 hash', () => {
-  const norm = normalizeFileUrl('file:///F:/Project/data/review_gallery.html#account=abc');
+test('normalizeFileUrl 统一 Windows 本地路径大小写并移除查询参数与 hash', () => {
+  const norm = normalizeFileUrl('file:///F:/Project/data/review_gallery.html?view=1#account=abc');
   if (process.platform === 'win32') {
     assert.equal(norm, normalizeFileUrl('file:///f:/Project/data/review_gallery.html#other'));
   } else {
@@ -1007,4 +1010,141 @@ test('doctor 对损坏快照准确报 FAIL，setup 支持非交互 --inspect 与
   const confirmed = run('run', {}, ['setup', 'main', '--confirm', 'main-id']);
   assert.equal(confirmed.status, 0, confirmed.stderr);
   assert.match(confirmed.stdout, /目标大号身份已确认/);
+});
+
+test('setup --confirm=编号 语法兼容，且拒绝重复或空参数', () => {
+  reset();
+  const ok = run('run', {}, ['setup', 'main', '--confirm=main-id']);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /目标大号身份已确认/);
+
+  assert.notEqual(run('run', {}, ['setup', 'main', '--confirm', 'main-id', '--confirm=main-id']).status, 0);
+  assert.notEqual(run('run', {}, ['setup', 'main', '--confirm=']).status, 0);
+});
+
+test('doctor 校验绑定文件完整性及 main/alt 角色隔离，status.mjs 容错损坏绑定', () => {
+  reset();
+  write('account.main.json', '{bad-json');
+  const badJson = run('doctor', {});
+  assert.equal(badJson.status, 1);
+  assert.match(badJson.stdout, /\[FAIL\] main 账号绑定/);
+
+  const statusRes = spawnSync(process.execPath, ['desktop/status.mjs'], {
+    cwd: fixture, encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(statusRes.status, 0, statusRes.stderr);
+  const overview = JSON.parse(statusRes.stdout);
+  assert.equal(overview.mainOwner, null);
+  assert.ok(overview.warnings.some((w) => w.includes('大号绑定读取失败')));
+
+  write('account.main.json', {});
+  const emptyObj = run('doctor', {});
+  assert.equal(emptyObj.status, 1);
+  assert.match(emptyObj.stdout, /\[FAIL\] main 账号绑定/);
+
+  write('account.main.json', { short_id: 'same-a', sec_uid: 'same-sec-uid' });
+  write('account.alt.json', { short_id: 'same-b', sec_uid: 'same-sec-uid' });
+  const sameOwner = run('doctor', {});
+  assert.equal(sameOwner.status, 1);
+  assert.match(sameOwner.stdout, /\[FAIL\] 账号角色隔离/);
+});
+
+test('scan_bans_latest 忽略过期嫌疑条目，transfer 核实大号侧注销不误判且保留已关注状态', () => {
+  reset();
+  write('snapshot_latest.json', {
+    exported_at: '2026-06-01T00:00:00Z',
+    accounts: { 'keep-one': { sec_uid: 'keep-one', nickname: '在榜', works: 25, n_visible: 1, times: [Date.parse('2026-05-30T00:00:00Z') / 1000] } },
+  });
+  write('suspects_latest.json', [{ sec_uid: 'gone-sec', nickname_now: '已移出' }]);
+  const scanRes = run('scan_bans_latest', { main: 1 });
+  assert.equal(scanRes.status, 0, scanRes.stderr);
+  assert.deepEqual(JSON.parse(read('ban_latest.json')), []);
+
+  reset();
+  const bioTrap = run('transfer', { path: '/user/other', bodyText: '签名说世上不存在奇迹', main: 1 });
+  assert.equal(bioTrap.status, 0, bioTrap.stderr);
+  const afterTrap = JSON.parse(read('ledger.json'))[0];
+  assert.equal(afterTrap.main_follow, '');
+  assert.equal(afterTrap.fail_count, 1);
+
+  reset();
+  write('ledger.json', [{
+    idx: 1, sec_uid: sec, douyin_id: 'abc', nickname: '测试',
+    main_follow: 'done', main_follow_time: '2026-01-01T00:00:00Z',
+    alt_unfollow: 'unfollow_fail', note: '关注复查未变(第1次, 继续下一个); 手工备注',
+  }]);
+  const retryAlt = run('transfer', { allowClick: true, main: 1, alt: [1, 0] });
+  assert.equal(retryAlt.status, 0, retryAlt.stderr);
+  const doneRow = JSON.parse(read('ledger.json'))[0];
+  assert.equal(doneRow.main_follow, 'done');
+  assert.equal(doneRow.alt_unfollow, 'done');
+  assert.equal(doneRow.note, '手工备注');
+});
+
+test('final_verify 兼容小号侧注销记录，finalize 准确区分终态未核实', () => {
+  reset();
+  write('ledger.json', [{
+    idx: 1, sec_uid: sec, douyin_id: 'abc', nickname: '测试',
+    main_follow: 'already', alt_unfollow: 'skip_not_following', note: '账号不存在/已注销(小号侧)',
+  }]);
+  const fv = run('final_verify', { main: 1, failAfter: 1, errMsg: '该用户已注销' });
+  assert.equal(fv.status, 0, fv.stderr);
+  const verifyData = JSON.parse(read('verify.json'));
+  assert.equal(verifyData.rows[0].deleted, true);
+  assert.equal(verifyData.rows[0].alt_status, 0);
+
+  write('verify.json', { selfM: { following_count: 0 }, selfA: { following_count: 0 }, rows: [] });
+  const fin = run('finalize', {});
+  assert.equal(fin.status, 0, fin.stderr);
+  const cross = read('crosscheck.csv');
+  assert.match(cross, /⚠ 异常: 终态未核实/);
+  assert.doesNotMatch(cross, /双方均未关注/);
+});
+
+test('batch_unfollow 切换文件不继承旧断点，CSV 保留导入拦截同账号冲突', () => {
+  reset();
+  const list1 = path.join(data, 'list1.csv');
+  const list2 = path.join(data, 'list2.csv');
+  write('list1.csv', `昵称,抖音号,sec_uid\n测试,abc,${sec}\n`);
+  write('list2.csv', `昵称,抖音号,sec_uid\n测试,abc,${sec}\n`);
+  write('unfollow_state.json', { done: { [sec]: '2026-01-01' }, listFile: path.resolve(list1) });
+
+  const execNew = run('batch_unfollow', { allowClick: true, buttonText: '已关注', main: [1, 0] }, ['--list', list2, '--execute']);
+  assert.equal(execNew.status, 0, execNew.stderr);
+  assert.doesNotMatch(execNew.stdout, /已完成跳过/);
+  assert.match(read('unfollow_report.csv'), /取关成功/);
+
+  write('conflict-keep.csv', '昵称,抖音号,sec_uid,保留\n甲,id1,u1,1\n甲,id1,u1,0\n');
+  const conflict = run('run', {}, ['keep', 'import', 'data/conflict-keep.csv']);
+  assert.notEqual(conflict.status, 0);
+  assert.match(conflict.stderr, /同时存在保留与取关/);
+});
+
+test('keep 命令与 open_review_env 在保留名单变更后同步更新画廊保护集合', () => {
+  reset();
+  write('snapshot_latest.json', {
+    exported_at: '2026-06-01T00:00:00Z',
+    accounts: {
+      'u-keep': { sec_uid: 'u-keep', nickname: '待保留', douyin_id: 'uk', works: 2, n_visible: 0, times: [] },
+      'u-other': { sec_uid: 'u-other', nickname: '其他', douyin_id: 'uo', works: 2, n_visible: 0, times: [] },
+    },
+  });
+  write('ban_latest.json', [
+    { sec_uid: 'u-keep', status: 'normal', works_fresh: 2, secret: 0 },
+    { sec_uid: 'u-other', status: 'normal', works_fresh: 2, secret: 0 },
+  ]);
+  write('suspects_latest.json', []);
+  assert.equal(run('run', {}, ['gallery', 'review']).status, 0);
+  assert.ok(!galleryPayload(read('review_gallery.html')).protectedIds.includes('u-keep'));
+
+  const added = run('run', {}, ['keep', 'add', 'u-keep']);
+  assert.equal(added.status, 0, added.stderr);
+  assert.ok(galleryPayload(read('review_gallery.html')).protectedIds.includes('u-keep'));
+
+  write('user_keep_list.json', { keeps: [] });
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(data, 'user_keep_list.json'), future, future);
+  const opened = run('run', { review: true }, ['open', 'review']);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.deepEqual(galleryPayload(read('review_gallery.html')).protectedIds, []);
 });

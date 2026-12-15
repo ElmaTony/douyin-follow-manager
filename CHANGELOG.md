@@ -1,5 +1,35 @@
 # 更新记录 / Changelog
 
+## [v0.5.6](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.6) · 2026-12-15
+
+### 全链路缺陷修复与 CC BY-NC 4.0 协议切换
+
+- **开源协议切换为 CC BY-NC 4.0**：仓库根目录新增完整官方 `LICENSE` 文本，在 `package.json`、`package-lock.json`、Windows 发布压缩包清单与中英文 `README` 中同步声明署名-非商业性使用 4.0 国际许可协议。
+- **迁移与批量取关可靠性加固**：
+  - 修复大号侧仅凭页面文本“不存在/注销”跳过而未向接口二次核实、导致个人签名含相关词被误标为受限的问题；修复重试小号取关时覆写 `main_follow = "done"`、以及旧 `关注复查未变` 备注未清理或风控备注覆盖其它备注的问题；日志精确区分已完成与未结束状态。
+  - 修复批量取关切换不同名单文件时继承旧 `done` 断点导致误跳过、Windows 路径大小写判断不一致及断点文件损坏未明确报错的问题；增强 CSV 保留导入对同账号 `保留=1` 与 `保留=0` 冲突的校验；放宽弹窗类大小写匹配与嵌套按钮去重识别，并在 `final_verify` / `finalize` 中兼容小号侧注销记录与区分“终态未核实”。
+- **画廊审阅与桥接同步修复**：
+  - 修正低作品画廊在补充锁定状态后的卡片排序与状态标签清理；修复灯箱 `nextReviewer` 与异步保存锁期间的跳转竞态、列表移除最后一个卡片时的焦点与数组边界缺陷，以及队列弹窗提交期间未禁用控件和 `storage` 事件空指针风险。
+  - 画廊后台取关将执行前审阅决定改标为保留/未审的情况与快照变更分离处理，记录为“已跳过”而非失败项；优化后台空白页 CDP 探测与关闭清理；统一 `normalizeFileUrl`、桥接调用方 URL 校验与 `profile-tab` 同时去除查询串与 hash 片段。
+  - `keep` 命令变更保留名单后自动重建已有画廊；`open` 打开画廊时自动识别依赖数据与保留名单变更并同步更新静态画廊；`refresh_review` 增加 Windows 重命名重试且首次在线更新不再发布空 `snapshot_previous.json`。
+- **账号绑定、自检与桌面端并发修复**：
+  - 修复 `setup --confirm=<编号>` 等号传参误入交互登录模式的问题；`doctor` 严格校验 `account.*.json` 结构完整性及 `main`/`alt` 角色隔离；`scan_bans_latest` 忽略过期嫌疑条目并处理补抓作品时的窗口关闭异常。
+  - 桌面端 `TaskRunner` 为停止与作业句柄赋值加锁并拦截启动间隙取消，消除取消竞态；`Desk` 修复确认弹窗期间后台刷新触发导致任务被静默吞掉、状态圆点判断、“已取消”提示色、非法路径异常捕获及绑定核验输出细节，并在 `status.mjs` 对损坏账号绑定文件做容错降级。
+
+### English
+
+- **Switch open-source license to CC BY-NC 4.0**: Add the full `LICENSE` text at the repository root and update `package.json`, `package-lock.json`, `desktop/package.ps1` and both READMEs to declare Creative Commons Attribution-NonCommercial 4.0 International.
+- **Harden migration & batch unfollow execution**:
+  - Require API confirmation before marking missing/deleted profiles on the main side, preserve `main_follow = "done"` during alt-side retries, clear legacy `关注复查未变` notes and preserve unrelated notes on rate-limit pauses, and report completion vs. held status accurately in logs.
+  - Scope `batch_unfollow` resume state strictly to the matching resolved list file (case-insensitively on Windows) with malformed state reporting, reject conflicting `keep=1` / `keep=0` CSV rows on import, match confirmation modal classes case-insensitively with duplicate-element deduplication, support alt-side deleted accounts in `final_verify`, and distinguish unverified totals in `finalize`.
+- **Fix gallery review, queue & browser-bridge edge cases**:
+  - Re-sort `review` gallery cards and clear unlocked tags after `addEvidence` locks uncertain entries; fix `nextReviewer` and async lock-wait race conditions in the lightbox, guard `visible.findIndex(...) < 0` and focus restoration when filtering out rows, disable queue controls while submitting, and guard missing `storage` checkboxes.
+  - Treat review-decision changes right before background unfollow as `skipped` instead of `failed`, harden background tab creation/cleanup, and strip both `?query` and `#hash` consistently across `normalizeFileUrl`, `gallery-unfollow` and `profile-tab`.
+  - Automatically rebuild existing galleries after `keep` updates or when `open` detects newer data/keep-list files, add Windows rename retries in `refresh_review`, and avoid publishing an empty `snapshot_previous.json` on the initial refresh.
+- **Fix setup, diagnostics & WPF desktop concurrency**:
+  - Support `setup --confirm=<id>` without falling into interactive login, validate binding files and main/alt isolation in `doctor`, and ignore stale `suspects_latest` IDs while catching closed browsers in `scan_bans_latest`.
+  - Synchronize `TaskRunner` job assignment and cancellation to avoid stop races, wait for in-flight background refreshes before dispatching confirmed desktop actions in `Desk`, refine status dot colors and invalid-path error handling, and isolate malformed binding files in `desktop/status.mjs`.
+
 ## [v0.5.5](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.5) · 2026-11-30
 
 ### 账号绑定、保留名单管理与全链路校验加固

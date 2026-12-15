@@ -31,15 +31,25 @@ const REPORT = option('--report', EXECUTE ? 'data/unfollow_report.csv' : 'data/u
 
 if (!LIST) { console.error('用法: node scripts/batch_unfollow.mjs --list <清单csv> [--execute] [--limit N]'); process.exit(1); }
 
-const rawState = EXECUTE && fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : null;
+let rawState = null;
+if (EXECUTE && fs.existsSync(STATE)) {
+  try {
+    rawState = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+  } catch {
+    throw new Error('断点状态文件格式损坏，请检查或清理后重试：' + STATE);
+  }
+}
 const listPath = path.resolve(LIST);
-const state = {
+const sameList = Boolean(rawState?.listFile) && (process.platform === 'win32'
+  ? String(rawState.listFile).toLowerCase() === listPath.toLowerCase()
+  : rawState.listFile === listPath);
+const state = sameList ? {
   done: rawState?.done && typeof rawState.done === 'object' && !Array.isArray(rawState.done) ? rawState.done : {},
   skipped: rawState?.skipped && typeof rawState.skipped === 'object' && !Array.isArray(rawState.skipped) ? rawState.skipped : {},
   failed: rawState?.failed && typeof rawState.failed === 'object' && !Array.isArray(rawState.failed) ? rawState.failed : {},
   listFile: listPath,
-};
-const completedIds = EXECUTE && !args.includes('--rerun-done') && rawState?.listFile === listPath
+} : { done: {}, skipped: {}, failed: {}, listFile: listPath };
+const completedIds = EXECUTE && !args.includes('--rerun-done') && sameList
   ? new Set([...Object.keys(state.done), ...Object.keys(state.skipped)])
   : null;
 const list = loadUnfollowList(LIST, LIMIT, { completedIds });

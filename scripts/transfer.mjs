@@ -11,7 +11,7 @@
 import { launch, log, sleep, randInt, loadLedger, saveLedger } from './lib.mjs';
 import fs from 'node:fs';
 import { confirmedStatus, isOwner, selfInfo } from './account-checks.mjs';
-import { isFollowingStatus, isLedgerPending, normText } from './core.mjs';
+import { isFollowingStatus, isLedgerDone, isLedgerPending, normText } from './core.mjs';
 import {
   COMMON,
   FOLLOW_ACTION_RE,
@@ -109,7 +109,7 @@ async function clickConfirm(page) {
   return page.evaluate(() => {
     const isVisible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const dialogLabels = ['确认', '确定', '仍然取消关注', '取消关注', '确认取消关注'];
-    const dialogs = [...document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal"], [class*="Dialog"]')]
+    const dialogs = [...document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal" i], [class*="dialog" i]')]
       .filter((dlg) => isVisible(dlg) && (dlg.textContent || '').includes('取消关注'));
     for (const dlg of dialogs) {
       const btns = [...dlg.querySelectorAll('button, [role="button"]')].filter((b) => {
@@ -133,7 +133,7 @@ async function clickConfirm(page) {
 
 function clearNoteParts(note, side) {
   const patterns = side === 'main'
-    ? [/^main身份核对失败:.*$/, /^重试\d+次仍失败$/, /^main关注复查未变.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/, /^关注按钮文案不符:.*$/, /^未找到关注按钮.*$/]
+    ? [/^main身份核对失败:.*$/, /^重试\d+次仍失败$/, /^(?:main)?关注复查未变.*$/, /^关注重试\d+次仍失败.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/, /^关注按钮文案不符:.*$/, /^未找到关注按钮.*$/]
     : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/];
   return String(note || '')
     .split(';')
@@ -212,15 +212,18 @@ try {
           paused = true;
           break;
         }
-        // 账号可能已注销/不存在 -> 页面无昵称/抖音号; 抓页面文本判定后永久跳过
+        // 账号可能已注销/不存在 -> 页面无昵称/抖音号; 经接口二次确认后永久跳过
         const pg = await m.page.evaluate(() => document.body?.innerText || '').catch(() => '');
         if (/不存在|注销/.test(pg)) {
-          t.main_follow = 'skip_restricted';
-          t.note = '账号不存在/已注销(大号侧): ' + pg.replace(/\s+/g, ' ').slice(0, 40);
-          log(`!! 账号不存在/已注销, 跳过: ${t.note}`);
-          saveLedger(rows);
-          needSkipDelay = true;
-          continue;
+          const probe = await fetchProfileOther(m.page, t.sec_uid, COMMON).catch(() => null);
+          if (probe && probe.status_code !== 0 && /不存在|注销/.test(probe.status_msg || '')) {
+            t.main_follow = 'skip_restricted';
+            t.note = '账号不存在/已注销(大号侧): ' + pg.replace(/\s+/g, ' ').slice(0, 40);
+            log(`!! 账号不存在/已注销, 跳过: ${t.note}`);
+            saveLedger(rows);
+            needSkipDelay = true;
+            continue;
+          }
         }
         log(`!! 大号身份核对失败: ${JSON.stringify(idM.info)} 跳过, 待人工复核`);
         t.note = [clearNoteParts(t.note, 'main'), 'main身份核对失败:' + (idM.info.pageId || '') + '/' + idM.info.title].filter(Boolean).join('; ');
@@ -253,7 +256,7 @@ try {
           await sleep(1500);
           const sMCheck = await readStatus(m.page, t.sec_uid);
           if (isFollowingStatus(sMCheck.follow_status)) {
-            t.main_follow = 'already';
+            if (t.main_follow !== 'done') t.main_follow = 'already';
             t.fail_count = 0;
             t.note = clearNoteParts(t.note, 'main');
             saveLedger(rows);
@@ -262,7 +265,7 @@ try {
             const risk = await riskIn(m.page);
             if (risk.length) {
               log(`!! 大号风控提示: ${risk.join(',')} 本轮回合暂停, 驱动器短冷却后重试`);
-              t.note = 'main风控:' + risk.join(',');
+              t.note = [clearNoteParts(t.note, 'main'), 'main风控:' + risk.join(',')].filter(Boolean).join('; ');
               t.main_follow = 'risk_paused';
               saveLedger(rows);
               paused = true;
@@ -274,7 +277,7 @@ try {
           const risk = await riskIn(m.page);
           if (risk.length) {
             log(`!! 大号风控提示: ${risk.join(',')} 本轮回合暂停, 驱动器短冷却后重试`);
-            t.note = 'main风控:' + risk.join(',');
+            t.note = [clearNoteParts(t.note, 'main'), 'main风控:' + risk.join(',')].filter(Boolean).join('; ');
             t.main_follow = 'risk_paused';
             saveLedger(rows);
             paused = true;
@@ -302,7 +305,7 @@ try {
             const risk = await riskIn(m.page);
             if (risk.length) {
               log(`!! 大号风控提示: ${risk.join(',')} 本轮回合暂停, 驱动器短冷却后重试`);
-              t.note = 'main风控:' + risk.join(',');
+              t.note = [clearNoteParts(t.note, 'main'), 'main风控:' + risk.join(',')].filter(Boolean).join('; ');
               t.main_follow = 'risk_paused';
               saveLedger(rows);
               paused = true;
@@ -334,7 +337,7 @@ try {
           }
         }
       } else if (isFollowingStatus(sM.follow_status)) {
-        t.main_follow = 'already';
+        if (t.main_follow !== 'done') t.main_follow = 'already';
         t.fail_count = 0;
         t.note = clearNoteParts(t.note, 'main');
         saveLedger(rows);
@@ -457,7 +460,7 @@ try {
 
       saveLedger(rows);
       processed++;
-      log(`✓ 完成 ${t.nickname}: main=${t.main_follow} alt=${t.alt_unfollow}`);
+      log(`${isLedgerDone(t) ? '✓ 完成' : '⏸ 结束'} ${t.nickname}: main=${t.main_follow} alt=${t.alt_unfollow}`);
       // 博主间仅留最小必要间隔(页面/请求缓冲), 限流由服务端时间窗口决定, 多等无益
       if (processed < BATCH && !paused) await sleep(randInt(8000, 15000));
     }

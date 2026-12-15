@@ -323,13 +323,14 @@ async function applyDecision(sec,mark) {
 function updateMarkedRow(row,sec,mark) {
   if (!matches(byId.get(sec))) {
     const index = visible.findIndex(d => d.sec_uid === sec);
+    if (index < 0) { render(); return; }
     if (index < cursor) setCursor(Math.max(0, cursor - 1));
     visible.splice(index, 1);
     const grid = row.parentElement;
     row.remove();
     if (!visible.length) {
       render();
-      $('markFilter').focus({preventScroll:true});
+      if (typeof lbEl === 'undefined' || !lbEl.open) $('markFilter').focus({preventScroll:true});
       return;
     }
     const heading = grid.previousElementSibling;

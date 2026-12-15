@@ -10,6 +10,7 @@ export async function attachProfileTab(context, galleryPaths) {
     let caller = '';
     try {
       const u = new URL(frame.url());
+      u.search = '';
       u.hash = '';
       caller = normalizeFileUrl(u.href);
     } catch {

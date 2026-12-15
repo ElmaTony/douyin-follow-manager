@@ -37,7 +37,10 @@ for (const r of rows) {
   const mStat = v ? v.main_status : '?';
   const aStat = v ? v.alt_status : '?';
   let concl;
-  if (isFollowingStatus(mStat) && aStat === 0) {
+  if (mStat === '?' || aStat === '?' || mStat == null || aStat == null) {
+    concl = '⚠ 异常: 终态未核实';
+    mismatch++;
+  } else if (isFollowingStatus(mStat) && aStat === 0) {
     concl = '✓ 已转移(大号关注/小号取关)';
     transferred++;
   } else if (mStat === 0 && isFollowingStatus(aStat)) {

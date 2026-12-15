@@ -90,13 +90,19 @@ function addEvidence(rows, key, protectedIds) {
     const entry = membership.get(row.sec_uid);
     if (!entry || !Object.hasOwn(entry.reasons,key)) throw new Error('画廊分类和快照不一致，请重新分析快照');
     row.badgeFix ||= entry.lock;
-    if (key === 'review_state_v2' && entry.lock && !banned) row.uncertain = true;
+    if (key === 'review_state_v2' && entry.lock && !banned) {
+      row.uncertain = true;
+      if (Array.isArray(row.tags)) row.tags = row.tags.filter((t) => t !== '0 作品' && t !== '本轮暂缓');
+    }
     row.alsoIn = galleries.filter(g=>g.key!==key && Object.hasOwn(entry.reasons,g.key))
       .map(g=>({name:g.name,href:g.href,note:entry.reasons[g.key]}));
     if (Array.isArray(account.posts)) {
       row.posts = account.posts;
       row.covers = account.posts.filter(p=>p.cover).map(p=>p.cover);
     }
+  }
+  if (key === 'review_state_v2') {
+    rows.sort((x, y) => (x.badgeFix ? 1 : 0) - (y.badgeFix ? 1 : 0) || (x.works ?? -1) - (y.works ?? -1) || (y.followers ?? 0) - (x.followers ?? 0));
   }
   return {hasPrevious,union};
 }

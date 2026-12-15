@@ -16,7 +16,8 @@ const snap = readJson('data/snapshot_latest.json');
 if (!snap) { console.error('缺少 snapshot_latest.json'); process.exit(1); }
 const suspects = readJson('data/suspects_latest.json') || [];
 
-const previous = readJson('data/snapshot_previous.json')?.accounts || {};
+const prevRaw = readJson('data/snapshot_previous.json');
+const previous = prevRaw?.accounts && typeof prevRaw.accounts === 'object' && !Array.isArray(prevRaw.accounts) ? prevRaw.accounts : {};
 const asOf = snapshotTime(snap);
 const changedIds = new Set(suspects.map((row) => row.sec_uid));
 const targets = new Map();
@@ -25,7 +26,7 @@ for (const [sec, a] of Object.entries(snap.accounts)) {
     targets.set(sec, a.nickname);
   }
 }
-for (const s of suspects) if (!targets.has(s.sec_uid)) targets.set(s.sec_uid, s.nickname_now);
+for (const s of suspects) if (s?.sec_uid && Object.hasOwn(snap.accounts, s.sec_uid) && !targets.has(s.sec_uid)) targets.set(s.sec_uid, s.nickname_now || snap.accounts[s.sec_uid].nickname);
 log(`核验目标: ${targets.size} 人 (作品数阈值、活动状态、改名与内容变化)`);
 
 async function readProfile(page, sec, nick) {
@@ -83,7 +84,10 @@ try {
     if (inGallery && record.status === 'normal' && !record.secret && account.n_visible > 0 && !Array.isArray(account.posts)) {
       if (!Array.isArray(supplement)) {
         try { supplement = await readRecentWorks(m.page, sec, COMMON); }
-        catch { account.postDetailsUnavailable = true; }
+        catch {
+          if (m.page.isClosed?.()) { save(); throw new Error('采集窗口已关闭，已保存主页核验进度，重新在线更新即可继续'); }
+          account.postDetailsUnavailable = true;
+        }
         fetched = true;
         await sleep(3200);
       }

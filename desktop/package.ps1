@@ -14,7 +14,7 @@ try {
     $outDir = [IO.Directory]::CreateDirectory((Join-Path $root 'dist')).FullName
     $output = Join-Path $outDir $name
     $files = @(
-        '关序.exe','README.md','README_EN.md','CHANGELOG.md','assets/dashboard.png','assets/ledger.png',
+        '关序.exe','README.md','README_EN.md','CHANGELOG.md','LICENSE','assets/dashboard.png','assets/ledger.png',
         'desktop/desk.svg','desktop/status.mjs','package.json','package-lock.json','node_modules/playwright-core',
         'scripts/account-checks.mjs', 'scripts/batch_unfollow.mjs', 'scripts/build_suspects_latest.mjs',
     'scripts/topic-change.mjs','scripts/recent-works.mjs','scripts/compare_snapshots.mjs','scripts/core.mjs', 'scripts/doctor.mjs', 'scripts/douyin-api.mjs', 'scripts/driver2.mjs',

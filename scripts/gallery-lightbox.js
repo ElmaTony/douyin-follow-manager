@@ -65,10 +65,13 @@ function renderLb(){
   document.getElementById('lbPrev').disabled=lb.idx===0;
   document.getElementById('lbNext').disabled=lb.idx===covers.length-1;
 }
-function nextReviewer(current) {
-  const at = visible.indexOf(current);
+function nextReviewer(current, startAt = visible.indexOf(current)) {
+  if (!visible.length) return undefined;
+  if (startAt < 0) {
+    return visible.find(d => d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid) && !skippedInPreview.has(d.sec_uid));
+  }
   for (let n=1;n<visible.length;n++) {
-    const d=visible[(at+n)%visible.length];
+    const d=visible[(startAt+n)%visible.length];
     if (d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid) && !skippedInPreview.has(d.sec_uid)) return d;
   }
 }
@@ -76,7 +79,8 @@ let markingInViewer = false;
 async function markAndAdvance(mark) {
   const current=byId.get(lb.sec);
   if (markingInViewer || !current || fixedLabel(current)) return;
-  const next=nextReviewer(current);
+  const at=visible.indexOf(current);
+  const preferred=nextReviewer(current,at);
   const statusEl=$('lbReviewStatus');
   const baseStatus={keep:'已标保留',unf:'已标取关',conflict:'旧标记冲突 · 请重新选择'}[markOf(current.sec_uid)] || '未标记';
   statusEl.textContent=baseStatus;
@@ -87,6 +91,15 @@ async function markAndAdvance(mark) {
   if (!saved) {
     if (statusEl.textContent===baseStatus) statusEl.textContent='本次未保存，请核对后重试';
     return;
+  }
+  const canAdvanceTo=d=>Boolean(d && visible.includes(d) && d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid) && !skippedInPreview.has(d.sec_uid));
+  let next=canAdvanceTo(preferred) ? preferred : null;
+  if (!next && visible.length) {
+    const anchor=at>=0 ? Math.min(at,visible.length-1) : 0;
+    for (let n=0;n<visible.length;n++) {
+      const candidate=visible[(anchor+n)%visible.length];
+      if (candidate!==current && canAdvanceTo(candidate)) { next=candidate; break; }
+    }
   }
   if (next) openLb(next.sec_uid,0);
   else {

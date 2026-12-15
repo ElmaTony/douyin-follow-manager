@@ -6,20 +6,25 @@ import { sleep } from './lib.mjs';
 import { processUnfollow, verifyMain, readRegistry, protectedAccounts } from './unfollow-action.mjs';
 
 async function backgroundTab(context,source) {
-  const session = await context.newCDPSession(source);
+  const host = source && !source.isClosed() ? source : context.pages().find(p=>!p.isClosed());
+  if (!host) throw new Error('无法打开后台处理页');
+  const session = await context.newCDPSession(host);
   try {
     const {targetId} = await session.send('Target.createTarget',{url:'about:blank',background:true});
     for (let i=0;i<40;i++) {
-      for (const page of context.pages().filter(p=>p.url()==='about:blank')) {
-        const tab = await context.newCDPSession(page);
-        try { if ((await tab.send('Target.getTargetInfo')).targetInfo.targetId===targetId) return page; }
-        finally { await tab.detach(); }
+      for (const page of context.pages().filter(p=>!p.isClosed() && p.url()==='about:blank')) {
+        let tab;
+        try {
+          tab = await context.newCDPSession(page);
+          if ((await tab.send('Target.getTargetInfo')).targetInfo.targetId===targetId) return page;
+        } catch {
+        } finally { await tab?.detach().catch(()=>{}); }
       }
       await sleep(50);
     }
-    await session.send('Target.closeTarget',{targetId});
+    await session.send('Target.closeTarget',{targetId}).catch(()=>{});
     throw new Error('无法打开后台处理页');
-  } finally { await session.detach(); }
+  } finally { await session.detach().catch(()=>{}); }
 }
 
 const lastBatchFile='data/gallery_unfollow_last.json';
@@ -52,7 +57,7 @@ function restoreBatch() {
   return batch;
 }
 
-const cleanUrl = url => url.split('#')[0];
+const cleanUrl = url => String(url || '').split(/[?#]/)[0];
 export async function attachGalleryUnfollow(context,paths, overrides={}) {
   const services={backgroundTab,verifyMain,processUnfollow,itemDelayMs:()=>1200+Math.floor(Math.random()*1000),...overrides};
   const allowed = new Set(paths.map(p=>normalizeFileUrl(pathToFileURL(path.resolve(p)).href)));
@@ -103,8 +108,12 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
         if (!snapshotMatches(stamp)) throw new Error('快照已更新，请重新打开画廊核对');
         job.rows[i].code='working';
         checkpoint();
-        const stillPending=async()=> (await currentMarks(source,stamp,[item.sec_uid]))[0]===item.rev && snapshotMatches(stamp);
-        if (!await stillPending()) Object.assign(job.rows[i],{code:'failed',detail:'标记已变化或画廊已关闭'});
+        const markMatches=async()=> (await currentMarks(source,stamp,[item.sec_uid]))[0]===item.rev;
+        const stillPending=async()=>{
+          if (!snapshotMatches(stamp)) throw new Error('快照已更新，请重新打开画廊核对');
+          return await markMatches();
+        };
+        if (!await markMatches()) Object.assign(job.rows[i],{code:'skipped',detail:'审阅标记已变化，已跳过'});
         else Object.assign(job.rows[i],await services.processUnfollow(tab,item,{execute:true,stillPending}));
         checkpoint();
         if (i + 1 < items.length) {

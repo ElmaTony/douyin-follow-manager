@@ -47,7 +47,16 @@ function register(item, code) {
 
 export function protectedAccounts() {
   const read = (file) => JSON.parse(fs.readFileSync('data/' + file + '.json', 'utf8'));
-  return new Set([...read('user_keep_list').keeps, ...read('ban_latest').filter((d) => d.status === 'banned')].map((d) => d.sec_uid));
+  const keeps = read('user_keep_list')?.keeps;
+  const bans = read('ban_latest');
+  if (!Array.isArray(keeps) || !Array.isArray(bans)) throw new Error('保护名单或核验文件格式错误');
+  return new Set([...keeps, ...bans.filter((d) => d.status === 'banned')].map((d) => d.sec_uid));
+}
+
+async function pickUniqueButton(locator) {
+  if ((await locator.count()) === 0) return null;
+  const uniqueSame = await locator.evaluateAll((els) => new Set(els).size === 1);
+  return uniqueSame ? locator.first() : null;
 }
 
 async function sitePause(page, { checkBody = false } = {}) {
@@ -123,14 +132,10 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
         .getByRole('button', { name: btnName });
       const explicit = page.getByRole('button', { name: /^(仍然取消关注|确认取消关注)$/ }).filter({ visible: true });
       const fallbackScoped = page
-        .locator('[class*="modal"]:visible,[class*="Dialog"]:visible')
+        .locator('[class*="modal" i]:visible,[class*="dialog" i]:visible')
         .filter({ hasText: '取消关注' })
         .getByRole('button', { name: btnName });
-      let button = (await scoped.count()) === 1 ? scoped : (await explicit.count()) === 1 ? explicit : null;
-      if (!button && (await fallbackScoped.count()) > 0) {
-        const uniqueSame = await fallbackScoped.evaluateAll((els) => new Set(els).size === 1);
-        if (uniqueSame) button = fallbackScoped.first();
-      }
+      const button = (await pickUniqueButton(scoped)) || (await pickUniqueButton(explicit)) || (await pickUniqueButton(fallbackScoped));
       if (button) {
         await checkOwner(page);
         if (protectedAccounts().has(item.sec_uid) || !(await stillPending())) return failure('确认前标记已变化');

@@ -15,9 +15,10 @@ const label = role === 'main' ? '目标大号' : '来源小号';
 const modeLogin = args.includes('--login');
 const modeInspect = args.includes('--inspect');
 const confirmIdx = args.indexOf('--confirm');
-const modeConfirm = confirmIdx >= 0;
 const confirmArg = args.find((a) => a.startsWith('--confirm='));
-const expectedShortId = confirmArg ? confirmArg.slice('--confirm='.length) : (modeConfirm ? args[confirmIdx + 1] : '');
+const modeConfirm = confirmIdx >= 0 || Boolean(confirmArg);
+if (confirmIdx >= 0 && confirmArg) throw new Error('重复指定了确认参数');
+const expectedShortId = confirmArg ? confirmArg.slice('--confirm='.length) : (confirmIdx >= 0 ? args[confirmIdx + 1] : '');
 
 if ([modeLogin, modeInspect, modeConfirm].filter(Boolean).length > 1) {
   throw new Error('只能同时指定一种设置模式');

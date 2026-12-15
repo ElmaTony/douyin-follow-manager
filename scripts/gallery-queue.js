@@ -12,6 +12,14 @@ function pendingRows() {
 function selectedRows() {
   return [...$('queueRows').querySelectorAll('input:checked')].map(box=>previewRows[Number(box.dataset.index)]);
 }
+function setQueueBusy(flag) {
+  requesting=flag;
+  $('queueSelect').disabled=flag || !previewRows.length;
+  $('queuePrevious').disabled=flag;
+  for (const box of $('queueRows').querySelectorAll('input')) box.disabled=flag;
+  if (queueMode==='preview') countSelected();
+  else $('queueConfirm').disabled=flag;
+}
 function countSelected() {
   const n=$('queueRows').querySelectorAll('input:checked').length;
   $('queueSelect').hidden=!previewRows.length;
@@ -56,11 +64,12 @@ function showQueueResult() {
   $('queueSelect').hidden=true;
   const rows=queueJob.rows;
   const done=rows.filter(d=>d.code==='done' || d.code==='absent').length;
+  const skipped=rows.filter(d=>d.code==='skipped').length;
   const failed=rows.filter(d=>unresolved(d.code)).length;
   const pending=new Set(candidates().map(d=>d.sec_uid));
   const retry=queueJob.stamp===snapshotAt && rows.some(d=>unresolved(d.code) && pending.has(d.sec) && (recordFor(d.sec)?.rev || 'legacy')===d.rev);
   $('queueTitle').textContent=queueJob.running?'正在处理取关':'上批取关结果';
-  $('queueHint').textContent='共 '+rows.length+' 位 · 已确认未关注 '+done+' 位'+(failed?' · 未完成 '+failed+' 位':'');
+  $('queueHint').textContent='共 '+rows.length+' 位 · 已确认未关注 '+done+' 位'+(skipped?' · 已跳过 '+skipped+' 位':'')+(failed?' · 未完成 '+failed+' 位':'');
   $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em>'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
   $('queueMessage').textContent=queueJob.message || (queueJob.running?'可以继续审阅或切换画廊。请保持审阅浏览器打开。':'已核实的结果已写入本机取关登记表。');
   $('queuePrevious').hidden=queueJob.running || !retry;
@@ -117,8 +126,11 @@ window.addEventListener('storage',event=>{
   if (!event.key?.startsWith(deferredKey) || !$('queue').open || queueMode!=='preview') return;
   const i=previewRows.findIndex(d=>deferredKey+d.sec_uid===event.key);
   if (i>=0) {
-    $('queueRows').querySelector('[data-index="'+i+'"]').checked=event.newValue!==JSON.stringify([snapshotAt,previewRows[i].rev]);
-    countSelected();
+    const box=$('queueRows').querySelector('[data-index="'+i+'"]');
+    if (box) {
+      box.checked=event.newValue!==JSON.stringify([snapshotAt,previewRows[i].rev]);
+      countSelected();
+    }
   }
 });
 $('queueConfirm').onclick=async()=>{
@@ -126,8 +138,7 @@ $('queueConfirm').onclick=async()=>{
   if (queueMode==='result') { previewQueue($('queueConfirm').dataset.scope==='retry'); return; }
   const selected=selectedRows();
   if (!selected.length || !onlineQueue) return;
-  requesting=true;
-  $('queueConfirm').disabled=true;
+  setQueueBusy(true);
   try {
     await window.guanxuUnfollow('start',{stamp:snapshotAt,rows:selected.map(d=>({sec:d.sec_uid,rev:d.rev}))});
     queueMode='result';
@@ -136,9 +147,9 @@ $('queueConfirm').onclick=async()=>{
   } catch (err) {
     previewQueue(retryScope,new Map(selected.map(d=>[d.sec_uid,d.rev])));
     $('queueMessage').textContent=String(err.message).split('\n')[0].replace(/^.*?Error: /,'');
-  } finally { requesting=false; if (queueMode==='preview') countSelected(); else showQueueResult(); }
+  } finally { setQueueBusy(false); if (queueMode==='preview') countSelected(); else showQueueResult(); }
 };
-$('queuePrevious').onclick=()=>{ if (queueMode==='result') previewQueue(); else showQueueResult(); };
+$('queuePrevious').onclick=()=>{ if (requesting) return; if (queueMode==='result') previewQueue(); else showQueueResult(); };
 $('queueClose').onclick=$('queueReturn').onclick=()=>$('queue').close();
 if (onlineQueue) {
   void pollQueue();

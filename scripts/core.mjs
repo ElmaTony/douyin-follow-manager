@@ -15,23 +15,27 @@ export const readJson = (p, fallback = null) => {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
 };
 
+export function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      break;
+    } catch (err) {
+      if ((err?.code === 'EPERM' || err?.code === 'EACCES') && attempt < 3) {
+        Atomics.wait(RETRY_WAIT_BUF, 0, 0, 40);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 export function writeTextAtomic(p, text) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.${randomUUID()}.tmp`;
   try {
     fs.writeFileSync(tmp, text, 'utf8');
-    for (let attempt = 0; ; attempt++) {
-      try {
-        fs.renameSync(tmp, p);
-        break;
-      } catch (err) {
-        if ((err?.code === 'EPERM' || err?.code === 'EACCES') && attempt < 3) {
-          Atomics.wait(RETRY_WAIT_BUF, 0, 0, 40);
-          continue;
-        }
-        throw err;
-      }
-    }
+    renameWithRetry(tmp, p);
   } finally {
     fs.rmSync(tmp, { force: true });
   }
@@ -165,6 +169,6 @@ export function reviewableRows(payload) {
 export const normText = (s) => String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 
 export function normalizeFileUrl(url) {
-  const clean = String(url || '').split('#')[0];
+  const clean = String(url || '').split(/[?#]/)[0];
   return process.platform === 'win32' && clean.startsWith('file:///') ? clean.toLowerCase() : clean;
 }

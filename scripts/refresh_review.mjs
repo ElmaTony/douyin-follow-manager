@@ -4,8 +4,11 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { galleryPayload, readJson } from './core.mjs';
+import { galleryPayload, readJson, renameWithRetry } from './core.mjs';
+import { initialize } from './local-state.mjs';
 import { syncRegistryFromFollowings } from './update_registry.mjs';
+
+initialize();
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(scripts), data = path.join(root,'data');
@@ -24,10 +27,10 @@ function publish() {
     if (digest(staged ? from : to) !== hashes[name]) throw new Error('待发布内容校验失败：' + name);
     if (staged) pending.push({from,to});
   }
-  for (const {from,to} of pending) fs.renameSync(from,to);
+  for (const {from,to} of pending) renameWithRetry(from,to);
   // Rename the completed transaction before removing its manifest. An interruption here is harmless.
   const done = fs.mkdtempSync(path.join(data,'.review-finished-'));
-  fs.renameSync(ready,path.join(done,'published'));
+  renameWithRetry(ready,path.join(done,'published'));
   fs.unlinkSync(path.join(done,'published','manifest.json'));
   fs.rmdirSync(path.join(done,'published'));
   fs.rmdirSync(done);
@@ -56,7 +59,8 @@ if (fs.existsSync(ready)) {
   try {
     fs.mkdirSync(staged);
     const previous = readJson(path.join(data,'snapshot_latest.json'));
-    fs.writeFileSync(path.join(staged,'snapshot_previous.json'),JSON.stringify(previous?.accounts ? previous : {}));
+    const hasValidPrevious = Boolean(previous?.accounts && typeof previous.accounts === 'object' && !Array.isArray(previous.accounts) && Number.isFinite(Date.parse(previous.exported_at)));
+    if (hasValidPrevious) fs.writeFileSync(path.join(staged,'snapshot_previous.json'),JSON.stringify(previous));
     for (const file of ['data/ledger.json','data/user_keep_list.json','data/review_pending.json','data/unfollow_registry.json','data/gallery_preset_keep.json']) {
       if (!fs.existsSync(path.join(root,file))) continue;
       fs.mkdirSync(path.dirname(path.join(work,file)),{recursive:true});
@@ -71,13 +75,14 @@ if (fs.existsSync(ready)) {
     const bundle = path.join(work,'complete');
     fs.mkdirSync(bundle);
     const hashes = {};
-    for (const name of [...files,'snapshot_previous.json']) {
+    const bundleFiles = hasValidPrevious ? [...files,'snapshot_previous.json'] : files;
+    for (const name of bundleFiles) {
       const source = path.join(staged,name);
       hashes[name] = digest(source);
       fs.renameSync(source,path.join(bundle,name));
     }
     fs.writeFileSync(path.join(bundle,'manifest.json'),JSON.stringify(hashes),'utf8');
-    fs.renameSync(bundle,ready);
+    renameWithRetry(bundle,ready);
     publish();
   } finally {
     if (path.dirname(work) === data && path.basename(work).startsWith('.review-work-')) fs.rmSync(work,{recursive:true,force:true});

@@ -30,6 +30,7 @@ function parseCsvItems(text) {
       nickname: unescapeFormula((r[nick] || '').trim()),
       douyin_id: unescapeFormula((r[id] || '').trim()),
       keep: flag === '1',
+      explicitUnfollow: flag === '0',
     };
   });
   return { items, hasKeepCol: keep >= 0 };
@@ -161,7 +162,7 @@ export function importKeepFromFile(file, { dataDir = 'data' } = {}) {
       throw new Error('同一账号出现了不一致的身份信息');
     }
     const wantKeep = isDecision ? item.decision === '保留' : item.keep;
-    const wantUnfollow = isDecision ? item.decision === '取关' : false;
+    const wantUnfollow = isDecision ? item.decision === '取关' : Boolean(item.explicitUnfollow);
     if (prev && ((prev.wantKeep && wantUnfollow) || (prev.wantUnfollow && wantKeep))) {
       throw new Error('同一账号在名单中同时存在保留与取关决定');
     }

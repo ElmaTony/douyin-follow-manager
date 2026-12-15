@@ -48,8 +48,9 @@ namespace FollowDesk {
     internal sealed class TaskRunner : IDisposable {
         static string cachedNode;
         readonly string root;
+        readonly object jobLock = new object();
         ChildJob job;
-        int running;
+        int running, stopRequested;
         public TaskRunner(string projectRoot) { root = projectRoot; }
 
         static string CombineDir(string baseDir, string sub) {
@@ -139,8 +140,10 @@ namespace FollowDesk {
         }
         public async Task<int> Run(string[] args, Action<string> stdout, Action<string> stderr) {
             if (Interlocked.CompareExchange(ref running, 1, 0) != 0) throw new InvalidOperationException("已有任务正在运行。");
+            Interlocked.Exchange(ref stopRequested, 0);
             try {
                 string node = await Task.Run((Func<string>)NodePath);
+                if (Volatile.Read(ref stopRequested) != 0) return 1223;
                 var info = new ProcessStartInfo(node, String.Join(" ", args.Select(Quote))) {
                     WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true,
                     RedirectStandardOutput=true, RedirectStandardError=true,
@@ -156,26 +159,41 @@ namespace FollowDesk {
                         proc.Kill(); proc.WaitForExit();
                         throw new System.ComponentModel.Win32Exception(code,"无法管理本次任务的子进程。");
                     }
-                    job=owned;
+                    bool abortNow;
+                    lock (jobLock) {
+                        abortNow = Volatile.Read(ref stopRequested) != 0;
+                        job = owned;
+                    }
+                    if (abortNow) {
+                        try { ChildJob.TerminateJobObject(owned, 1223); } catch (ObjectDisposedException) { }
+                    }
                     try {
                         proc.BeginOutputReadLine(); proc.BeginErrorReadLine();
                         await Task.Run((Action)proc.WaitForExit);
                         return proc.ExitCode;
-                    } finally { job=null; }
+                    } finally {
+                        lock (jobLock) { job = null; }
+                    }
                 }
             } finally {
                 Interlocked.Exchange(ref running, 0);
             }
         }
         public void Stop() {
-            ChildJob current = job;
+            Interlocked.Exchange(ref stopRequested, 1);
+            ChildJob current;
+            lock (jobLock) { current = job; }
             if (current == null) return;
             try {
-                if (!ChildJob.TerminateJobObject(current,1223) && job != null) throw new System.ComponentModel.Win32Exception();
+                if (!ChildJob.TerminateJobObject(current,1223)) {
+                    lock (jobLock) { if (job != null) throw new System.ComponentModel.Win32Exception(); }
+                }
             } catch (ObjectDisposedException) { }
         }
         public void Dispose() {
-            ChildJob current = job;
+            Interlocked.Exchange(ref stopRequested, 1);
+            ChildJob current;
+            lock (jobLock) { current = job; }
             if (current != null) {
                 try { ChildJob.TerminateJobObject(current,1223); } catch { }
             }

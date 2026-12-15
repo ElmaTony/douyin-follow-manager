@@ -2,11 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readJson } from './core.mjs';
 import { attachGalleryUnfollow } from './gallery-unfollow.mjs';
 import { templateTag } from './gallery.mjs';
 import { attachProfileTab } from './profile-tab.mjs';
 import { DATA, PROJ, launch } from './lib.mjs';
+import { initialize } from './local-state.mjs';
 
+initialize();
 if (PROJ) process.chdir(path.resolve(PROJ));
 
 const files = new Map([
@@ -21,17 +24,46 @@ const targets = (selected ? [files.get(selected)] : [...files.values()]).map(nam
 });
 if (!selected) targets.push('https://www.douyin.com/');
 // Upgrade generated pages in place so existing bookmarks and review decisions still work.
+const snap = readJson(path.join(DATA, 'snapshot_latest.json'));
+const hasValidSnapshot = Boolean(
+  snap &&
+    typeof snap === 'object' &&
+    !Array.isArray(snap) &&
+    Number.isFinite(Date.parse(snap.exported_at)) &&
+    snap.accounts &&
+    typeof snap.accounts === 'object' &&
+    !Array.isArray(snap.accounts)
+);
+const commonDeps = [
+  'snapshot_latest.json',
+  'snapshot_previous.json',
+  'ban_latest.json',
+  'user_keep_list.json',
+  'unfollow_registry.json',
+  'review_pending.json',
+  'gallery_preset_keep.json',
+];
 const needUpgrade = [];
 for (const [kind,name] of files) {
   const file=path.join(DATA,name);
   if (!fs.existsSync(file)) continue;
   const prefix=Buffer.alloc(512), fd=fs.openSync(file,'r');
   try { fs.readSync(fd,prefix,0,prefix.length,0); } finally { fs.closeSync(fd); }
-  if (!prefix.toString('utf8').includes(templateTag)) needUpgrade.push(kind);
+  if (!prefix.toString('utf8').includes(templateTag)) {
+    needUpgrade.push(kind);
+    continue;
+  }
+  if (!hasValidSnapshot) continue;
+  const htmlTime = fs.statSync(file).mtimeMs;
+  const deps = kind === 'suspect' ? [...commonDeps, 'suspects_latest.json', 'ledger.json'] : commonDeps;
+  const stale = deps.some((dep) => {
+    const depPath = path.join(DATA, dep);
+    return fs.existsSync(depPath) && fs.statSync(depPath).mtimeMs > htmlTime;
+  });
+  if (stale) needUpgrade.push(kind);
 }
 const suspectsStale = (() => {
-  const snapFile = path.join(DATA, 'snapshot_latest.json');
-  if (!fs.existsSync(snapFile)) return false;
+  if (!hasValidSnapshot) return false;
   const suspectsFile = path.join(DATA, 'suspects_latest.json');
   if (!fs.existsSync(suspectsFile)) return true;
   const susTime = fs.statSync(suspectsFile).mtimeMs;
@@ -40,7 +72,7 @@ const suspectsStale = (() => {
     return fs.existsSync(p) && fs.statSync(p).mtimeMs > susTime;
   });
 })();
-if (needUpgrade.length) {
+if (hasValidSnapshot && needUpgrade.length) {
   if (suspectsStale) {
     await import('./build_suspects_latest.mjs');
   }
