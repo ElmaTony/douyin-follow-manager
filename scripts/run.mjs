@@ -63,7 +63,7 @@ const syncExistingGalleries = (dataDir) => {
     ['suspect_gallery.html', 'gen_suspect_gallery.mjs'],
   ].filter(([file]) => fs.existsSync(path.join(dataDir, file)));
   if (!galleryScripts.length) return;
-  if (galleryScripts.some(([file]) => file === 'suspect_gallery.html') && suspectsStale(dataDir)) {
+  if (suspectsStale(dataDir)) {
     run('build_suspects_latest.mjs');
   }
   for (const [, script] of galleryScripts) run(script);
@@ -143,12 +143,14 @@ switch (cmd) {
     const dataDir = path.join(ROOT, 'data');
     const [sub = 'list', ...subRest] = rest;
     if (sub === 'list') {
+      const showAll = subRest.includes('--all');
       const { list } = readKeepList(dataDir);
       console.log(`永久保留名单共 ${list.keeps.length} 人：`);
-      for (const k of list.keeps.slice(0, 30)) {
+      const items = showAll ? list.keeps : list.keeps.slice(0, 30);
+      for (const k of items) {
         console.log(`  · ${k.nickname || k.sec_uid} (${k.douyin_id || k.sec_uid}) [${k.sec_uid}]`);
       }
-      if (list.keeps.length > 30) console.log(`  ... 其余 ${list.keeps.length - 30} 人`);
+      if (!showAll && list.keeps.length > 30) console.log(`  ... 其余 ${list.keeps.length - 30} 人（加 --all 查看全部）`);
     } else if (sub === 'import') {
       const target = subRest.find((a) => !a.startsWith('-'));
       if (!target) { console.error('用法: node run.mjs keep import <名单文件>'); process.exit(1); }

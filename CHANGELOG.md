@@ -1,5 +1,33 @@
 # 更新记录 / Changelog
 
+## [v0.5.7](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.7) · 2026-12-18
+
+### 全页面交互链路修复与体验完善
+
+- **审阅画廊交互与浏览器桥接修复**：
+  - 修复单人定位跳转与筛选/撤销边界：`followAccountLink` 响应 `hashchange` 时自动关闭已打开的灯箱并保持原有排序设置；统一以 `linkedAccountId` 校验单人定位与撤销范围；解决全部旧标记冲突并刷新页面后自动回退到「全部标记状态」视图。
+  - 修复卡片操作与视图状态竞态：屏蔽空格键长按重复标记及非卡片内按钮误触，避免对默认 `presetKeep` 账号点选「保留」写入无效撤销历史，移除卡片时不可变更新 `visible` 列表并将焦点精准落回下一张卡片的对应按钮（含「移回未审」）；声明阶段前置 `markingInViewer` 消除脚本合并后的暂时性死区异常。
+  - 修复灯箱、待取关弹窗与主页标签页复用：`openLb` 重开同一作者时重置缩放样式，拖出图片松手自动清理 `lb.moved` 避免吞掉下次单击，切图导致方向按钮禁用时自动转移焦点，保存与撤销期间锁定灯箱全部审阅按钮；待取关弹窗新增重入防护、`result` 模式跨标签页实时更新与列表清空提示，并完善 `storage.clear()` 同步与并发提示；`profile-tab` 容忍主页自带查询参数并继续保留 `?modal_id=` 独立作品页，并发点击温和提示；`unfollow-action` 将执行期间标记变更单独归类为 `skipped`。
+- **后端画廊同步与数据一致性修复**：
+  - `open_review_env` 与 `run.mjs` 在重建 `suspects_latest.json` 后同步更新所有已存在的画廊页面，修复跨画廊链接与导出范围不同步问题；`open_review_env` 严格按实际读取字节校验模板标记。
+  - `gen_suspect_gallery` 与 `doctor` 统一过滤已不在当前快照中的过期嫌疑条目；`unfollow_list` 校验保护文件与核验文件格式并在导入无匹配保留项时跳过无效写盘；`transfer` 清理重复关注失败备注；`keep list` 支持 `--all` 查看全部永久保留条目。
+- **WPF 桌面工作台全页面完善与并发修复**：
+  - 「工作台」与「账号操作」补充画廊卡片、导入保留项及确认重关按钮的禁用态动态提示，并将「导入保留项…」与「确认重关并移出登记…」纳入画廊独占互斥锁；修复 `BindAccount` 跨线程日志集合安全与本地数据刷新失败时的底栏/日志提示。
+  - 「迁移台账」支持按数字编号搜索并新增居中空状态提示；「账号操作」新增「查看保留名单」入口；「任务记录」顶部新增「复制记录」与「清空」按钮。
+
+### English
+
+- **Fix review gallery interactions & browser-bridge edge cases**:
+  - Close an open lightbox and preserve saved `sortOrder` when navigating via `hashchange` account links, check `linkedAccountId` consistently for scoped filtering and undo, and reset `markFilter` from `conflict` back to `all` on reload once no conflicts remain.
+  - Guard against key-repeat `Space` presses and non-card clicks, skip redundant undo entries when re-clicking `keep` on `presetKeep` rows, update `visible` immutably when removing rows so batch profile opening keeps consistent snapshots, restore focus to the matching action button (including `none`), and declare `markingInViewer` upfront to prevent script initialization TDZ errors.
+  - Reset zoom styles when reopening the same author in the lightbox, clear `lb.moved` after pointer-up outside the image, move focus away when `lbPrev`/`lbNext` become disabled, and disable all lightbox review buttons while async decisions/undo run; add re-entrancy guards, live `result`-mode footer updates, empty-preview hints and `storage.clear()` handling in the queue dialog; keep reusing `profile-tab` when Douyin appends benign query parameters while preserving `?modal_id=` work tabs, and report mid-flight review flips as `skipped` in `unfollow-action`.
+- **Fix backend gallery sync & data consistency**:
+  - Rebuild all existing galleries in `open_review_env` and `run.mjs` whenever `suspects_latest.json` is regenerated, and check `templateTag` against the exact byte count read from disk.
+  - Filter stale `suspects_latest.json` entries missing from `snapshot_latest.json` consistently in both `gen_suspect_gallery` and `doctor`, validate `user_keep_list.json` / `ban_latest.json` arrays in `unfollow_list`, avoid touching `user_keep_list.json` timestamps on empty keep imports, deduplicate retry failure notes in `transfer`, and support `keep list --all`.
+- **Enhance WPF desktop workflows & concurrency guards**:
+  - Add disabled-state tooltips for gallery cards, **导入保留项…** and **确认重关并移出登记…**, move those keep/registry writes under the gallery-exclusive lock, use thread-safe queues in `BindAccount`, and surface refresh failures in both the log and status bar.
+  - Add numeric ID search and a centered empty-state message in **迁移台账**, add **查看保留名单** in **账号操作**, and add **复制记录** and **清空** buttons to **任务记录**.
+
 ## [v0.5.6](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.6) · 2026-12-15
 
 ### 全链路缺陷修复与 CC BY-NC 4.0 协议切换

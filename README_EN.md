@@ -4,7 +4,7 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
   <p><strong>Safely review, organize and transfer your own Douyin follows on Windows.</strong></p>
   <p>Collect destination snapshots and recent posts, triage low-activity, inactive or renamed accounts across three galleries, unfollow directly in-gallery or run two-account incremental transfers.</p>
-  <p><a href="#download">Download v0.5.6</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="#license">License</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
+  <p><a href="#download">Download v0.5.7</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="#license">License</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
   <img src="assets/dashboard.png" width="840" alt="Dashboard with a fictional follow snapshot and three review galleries">
   <p><sub>All accounts, counts and migration results shown here are fictional. The application interface is in Chinese.</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | Platform | Package | Requirements |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.6/douyin-follow-manager-0.5.6-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.6/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/douyin-follow-manager-0.5.7-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
 
 Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe` desktop app, all Node.js scripts and the Playwright Core dependency. Source archives and previous releases are available on the [Releases page](https://github.com/ElmaTony/douyin-follow-manager/releases).
 

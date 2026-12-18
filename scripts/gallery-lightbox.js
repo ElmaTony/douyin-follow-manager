@@ -32,6 +32,11 @@ let lbOpen = false;
 function openLb(sec,idx){
   const d=byId.get(sec);if(!d||!(d.covers||[]).length)return;
   if(lb.sec!==sec) lbRunway.replaceChildren();
+  else {
+    for (const img of lbRunway.querySelectorAll('img')) {
+      img.style.transition='none';img.style.transform='';img.classList.remove('zoomed');
+    }
+  }
   document.getElementById('lbZoom').classList.remove('on');
   lb.sec=sec;lb.idx=Math.min(idx,d.covers.length-1);lb.scale=1;lb.tx=0;lb.ty=0;lb.idealTx=0;lb.idealTy=0;lb.drag=null;lb.moved=false;
   lbOpen=true;
@@ -53,8 +58,8 @@ function renderLb(){
   $('lbProfile').dataset.profile=d.sec_uid;
   $('lbProfile').textContent=profileLabel(d.sec_uid,true);
   const locked=fixedLabel(d);
-  $('lbKeep').disabled=$('lbUnf').disabled=Boolean(locked);
-  $('lbSkip').disabled=!nextReviewer(d);
+  $('lbKeep').disabled=$('lbUnf').disabled=markingInViewer || Boolean(locked);
+  $('lbSkip').disabled=markingInViewer || !nextReviewer(d);
   $('lbReviewStatus').textContent=locked || ({keep:'已标保留',unf:'已标取关',conflict:'旧标记冲突 · 请重新选择'}[markOf(d.sec_uid)] || '未标记');
   const work = works?.[lb.idx];
   document.getElementById('lbAttr').textContent=work ? [workDate(work),work.caption].filter(Boolean).join(' · ') : '历史封面';
@@ -75,7 +80,14 @@ function nextReviewer(current, startAt = visible.indexOf(current)) {
     if (d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid) && !skippedInPreview.has(d.sec_uid)) return d;
   }
 }
-let markingInViewer = false;
+function setLbBusy(flag) {
+  markingInViewer = flag;
+  const d = byId.get(lb.sec);
+  const locked = d ? Boolean(fixedLabel(d)) : true;
+  $('lbKeep').disabled = $('lbUnf').disabled = flag || locked;
+  $('lbSkip').disabled = flag || !d || !nextReviewer(d);
+  $('lbUndo').disabled = flag || !latestUndo();
+}
 async function markAndAdvance(mark) {
   const current=byId.get(lb.sec);
   if (markingInViewer || !current || fixedLabel(current)) return;
@@ -84,9 +96,9 @@ async function markAndAdvance(mark) {
   const statusEl=$('lbReviewStatus');
   const baseStatus={keep:'已标保留',unf:'已标取关',conflict:'旧标记冲突 · 请重新选择'}[markOf(current.sec_uid)] || '未标记';
   statusEl.textContent=baseStatus;
-  markingInViewer=true;
+  setLbBusy(true);
   let saved;
-  try { saved=await applyDecision(current.sec_uid,mark); } finally { markingInViewer=false; }
+  try { saved=await applyDecision(current.sec_uid,mark); } finally { setLbBusy(false); updateUndo(); }
   if (!lbEl.open || lb.sec!==current.sec_uid) return;
   if (!saved) {
     if (statusEl.textContent===baseStatus) statusEl.textContent='本次未保存，请核对后重试';
@@ -104,20 +116,24 @@ async function markAndAdvance(mark) {
   if (next) openLb(next.sec_uid,0);
   else {
     const remaining = visible.filter(d=>!d.covers?.length && !fixedLabel(d) && !markOf(d.sec_uid)).length;
-    const skipped=visible.filter(d=>skippedInPreview.has(d.sec_uid) && !markOf(d.sec_uid)).length;
+    const skipped=visible.filter(d=>skippedInPreview.has(d.sec_uid) && !fixedLabel(d) && !markOf(d.sec_uid)).length;
     const left=[skipped ? '暂跳 '+skipped+' 位' : '',remaining ? '无封面未标 '+remaining+' 位' : ''].filter(Boolean);
     closeLb();
     toast(left.length ? '本次连续预览结束，'+left.join('，') : '当前结果中的未标账号已审完');
   }
 }
 $('lbSkip').addEventListener('click',e=>{
-  if (e.detail>1) return;
+  if (e.detail>1 || markingInViewer) return;
   const next=nextReviewer(byId.get(lb.sec));
   if (next) { skippedInPreview.add(lb.sec); openLb(next.sec_uid,0); }
 });
-$('lbKeep').addEventListener('click',e=>{ if(e.detail<=1) markAndAdvance('keep'); });
-$('lbUnf').addEventListener('click',e=>{ if(e.detail<=1) markAndAdvance('unf'); });
-$('lbUndo').addEventListener('click',e=>{ if(e.detail<=1) undoDecision(true); });
+$('lbKeep').addEventListener('click',e=>{ if(e.detail<=1 && !markingInViewer) markAndAdvance('keep'); });
+$('lbUnf').addEventListener('click',e=>{ if(e.detail<=1 && !markingInViewer) markAndAdvance('unf'); });
+$('lbUndo').addEventListener('click',async e=>{
+  if(e.detail>1 || markingInViewer) return;
+  setLbBusy(true);
+  try { await undoDecision(true); } finally { setLbBusy(false); updateUndo(); }
+});
 lbEl.addEventListener('keydown',e=>{
   if(e.repeat && ['Enter',' '].includes(e.key) && e.target.closest('.lb-review button')) e.preventDefault();
 });
@@ -148,8 +164,13 @@ function move(delta){
   const n=(d.covers||[]).length;const ni=lb.idx+delta;if(ni<0||ni>=n)return;
   const prev=activeImg();
   if(prev){prev.style.transition='none';prev.style.transform='';prev.classList.remove('zoomed');}
+  const activeBefore=document.activeElement;
   lb.idx=ni;lb.scale=1;lb.tx=0;lb.ty=0;lb.idealTx=0;lb.idealTy=0;
   document.getElementById('lbZoom').classList.remove('on');renderLb();
+  if (activeBefore?.disabled) {
+    const alt=activeBefore.id==='lbPrev' ? $('lbNext') : activeBefore.id==='lbNext' ? $('lbPrev') : null;
+    (alt && !alt.disabled ? alt : $('lbClose'))?.focus({preventScroll:true});
+  }
 }
 document.getElementById('lbClose').addEventListener('click',e=>{e.stopPropagation();closeLb()});
 document.getElementById('lbPrev').addEventListener('click',e=>{e.stopPropagation();move(-1)});
@@ -180,7 +201,7 @@ lbEl.addEventListener('pointermove',e=>{
   lb.tx=clamp(lb.drag.tx+dx,lb.maxTx);lb.ty=clamp(lb.drag.ty+dy,lb.maxTy);
   applyT(false);
 });
-lbEl.addEventListener('pointerup',e=>{if(lb.drag&&e.pointerId===lb.drag.id){lb.drag=null;lb.idealTx=lb.tx;lb.idealTy=lb.ty}});
+lbEl.addEventListener('pointerup',e=>{if(lb.drag&&e.pointerId===lb.drag.id){const wasMoved=lb.moved;lb.drag=null;lb.idealTx=lb.tx;lb.idealTy=lb.ty;if(wasMoved)setTimeout(()=>{lb.moved=false;},0);}});
 lbEl.addEventListener('pointercancel',()=>{lb.drag=null;lb.moved=false});
 lbEl.addEventListener('dblclick',e=>{
   if(e.target!==activeImg())return;

@@ -38,12 +38,16 @@ function restoreView() {
     const select = $(id);
     select.value = [...select.options].some(o=>o.value === saved?.[id]) ? saved[id] : select.options[0].value;
   }
+  if ($('markFilter').value === 'conflict' && !DATA.some(d => !fixedLabel(d) && markOf(d.sec_uid) === 'conflict')) {
+    $('markFilter').value = 'all';
+  }
   $('search').value = typeof saved?.search === 'string' ? saved.search : '';
   $('multiOnly').checked = saved?.multiOnly === true;
   $('changedOnly').checked = !$('changedOnly').disabled && saved?.changedOnly === true;
 }
 let visible = [];
 let copyingBatch = false;
+let markingInViewer = false;
 const sessionKey = KEY+':review-session:'+new URL('.',location.href).href;
 let savedSession;
 try { savedSession = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
@@ -55,8 +59,9 @@ function saveSession() {
 }
 function updateUndo() {
   const last = latestUndo();
+  const busyInLb = typeof markingInViewer !== 'undefined' && markingInViewer;
   for (const id of ['undo','lbUndo']) {
-    $(id).disabled = !last;
+    $(id).disabled = !last || (id==='lbUndo' && busyInLb);
     $(id).textContent = linkedAccount ? '撤销此博主标记' : id==='undo' ? '撤销上次标记' : '撤销上一笔';
     $(id).title = last ? '撤销对 '+byId.get(last.sec).nickname+' 的标记（三个画廊同步）' : '这次浏览还没有可撤销的标记';
   }
@@ -235,14 +240,14 @@ function render() {
   rootFocused = linkedAccount && (!incomingTrail.length || params.get('focused')==='1');
   updateUndo();
   const query = $('search').value.trim().normalize('NFKC').toLowerCase();
-  visible = DATA.filter(d => matches(d) && (linkedAccount ? d.sec_uid === $('search').value : !query || searchText.get(d.sec_uid).includes(query)));
+  visible = DATA.filter(d => matches(d) && (linkedAccount ? d.sec_uid === linkedAccountId : !query || searchText.get(d.sec_uid).includes(query)));
   const order = $('sortOrder').value;
   if (order === 'oldest') visible.sort((a, b) => (b.gap ?? -1) - (a.gap ?? -1));
   if (order === 'followers') visible.sort((a,b) => (b.followers ?? -1) - (a.followers ?? -1));
   if (cursor > visible.length) setCursor(visible.length);
   const grid = rows => '<div class="grid">' + rows.map(card).join('') + '</div>';
   let html = '';
-  if (linkedAccount && !byId.has($('search').value)) html='<div class="empty"><strong>当前快照中，这位博主没有命中本画廊</strong><p>可返回来源画廊，或查看本画廊原列表。</p></div>';
+  if (linkedAccount && !byId.has(linkedAccountId)) html='<div class="empty"><strong>当前快照中，这位博主没有命中本画廊</strong><p>可返回来源画廊，或查看本画廊原列表。</p></div>';
   else if (!DATA.length) html = '<div class="empty"><strong>这次快照没有需要在此审阅的账号</strong></div>';
   else if (!visible.length) html = '<div class="empty"><strong>没有匹配的账号</strong><p>可更换筛选条件或搜索词。</p></div>';
   else if (order === 'default' && filter === 'all' && GROUPS.length) {
@@ -280,12 +285,13 @@ $('content').addEventListener('toggle', e => {
 },true);
 let lastPointerDecision;
 $('content').addEventListener('keydown',e=>{
-  if (e.repeat && e.key==='Enter' && e.target.closest('[data-mark]')) e.preventDefault();
+  if (e.repeat && ['Enter',' '].includes(e.key) && e.target.closest('[data-mark]')) e.preventDefault();
 });
 $('content').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const row = button.closest('.card');
+  if (!row) return;
   const sec = row.dataset.sec;
   if (button.classList.contains('cover')) { openLb(sec, Number(button.dataset.i)); return; }
   const mark = button.dataset.mark;
@@ -307,7 +313,7 @@ async function applyDecision(sec,mark) {
     if (effective !== seen) {
       state = readMarks(); render(); toast('此账号刚在其他页更改，请核对后再标记'); return false;
     }
-    if (current === mark && seen===mark) return true;
+    if (seen === mark && (current === mark || (mark === 'keep' && !current && preset.has(sec)))) return true;
     const rev = crypto.randomUUID();
     localStorage.setItem(decisionPrefix+sec,JSON.stringify({mark,rev,at:new Date().toISOString()}));
     state[sec] = mark;
@@ -315,17 +321,17 @@ async function applyDecision(sec,mark) {
     if (historyStack.length>50) historyStack.shift();
     persistHistory(); updateUndo();
     const row = $('content').querySelector('.card[data-sec="'+CSS.escape(sec)+'"]');
-    if (row && current!=='conflict') updateMarkedRow(row,sec,markOf(sec));
+    if (row && current!=='conflict') updateMarkedRow(row,sec,markOf(sec),mark);
     else render();
     return true;
   });
 }
-function updateMarkedRow(row,sec,mark) {
+function updateMarkedRow(row,sec,mark,actionMark=mark) {
   if (!matches(byId.get(sec))) {
     const index = visible.findIndex(d => d.sec_uid === sec);
     if (index < 0) { render(); return; }
     if (index < cursor) setCursor(Math.max(0, cursor - 1));
-    visible.splice(index, 1);
+    visible = visible.filter((_, i) => i !== index);
     const grid = row.parentElement;
     row.remove();
     if (!visible.length) {
@@ -344,7 +350,10 @@ function updateMarkedRow(row,sec,mark) {
     counters();
     const nextSec = visible[Math.min(index,visible.length - 1)].sec_uid;
     if (typeof lbEl === 'undefined' || !lbEl.open) {
-      $('content').querySelector('[data-sec="' + CSS.escape(nextSec) + '"] [data-mark="'  + (mark || 'keep') + '"]')?.focus({preventScroll:true});
+      const targetMark = actionMark === 'none' ? 'none' : (mark || 'keep');
+      const nextCard = $('content').querySelector('[data-sec="' + CSS.escape(nextSec) + '"]');
+      (nextCard?.querySelector('[data-mark="' + targetMark + '"]:not(:disabled)') ||
+        nextCard?.querySelector('.b-keep:not(:disabled), .b-unf:not(:disabled), .cover'))?.focus({preventScroll:true});
     }
   } else {
     row.classList.toggle('keep', mark === 'keep');
@@ -368,17 +377,29 @@ async function undoDecision(showInViewer) {
     persistHistory(); updateUndo();
     state = readMarks(); render();
     const author = byId.get(last.sec);
-    if (showInViewer && same && visible.includes(author) && author.covers?.length) openLb(last.sec,last.index || 0);
     const message = same ? '已撤销：'+author.nickname : '此决定已有更新，已保留较新的标记';
-    if (lbEl.open) $('lbReviewStatus').textContent=message; else toast(message);
+    if (showInViewer && same && visible.includes(author) && author.covers?.length) {
+      openLb(last.sec,last.index || 0);
+      $('lbReviewStatus').textContent=message;
+      return;
+    }
+    if (lbEl.open) {
+      if (visible.includes(byId.get(lb.sec))) {
+        renderLb();
+        $('lbReviewStatus').textContent=message;
+      } else {
+        closeLb();
+        toast(message);
+      }
+    } else toast(message);
   });
 }
 $('undo').addEventListener('click',e=>{ if(e.detail<=1) undoDecision(false); });
-function refreshDecisions() {
+function refreshDecisions(reason='other-tab') {
   state = readMarks(); historyStack = readHistory(); updateUndo(); render();
   if (lbEl.open) {
     if (visible.includes(byId.get(lb.sec))) renderLb();
-    else { closeLb(); toast('此账号的标记已在其他窗口更改'); }
+    else { closeLb(); toast(reason==='receipt' ? '此账号已登记取关' : '此账号的标记已在其他窗口更改'); }
   }
 }
 window.addEventListener('storage', e => {
@@ -410,6 +431,7 @@ $('markFilter').addEventListener('change', changeView);
 $('multiOnly').addEventListener('change', changeView);
 $('changedOnly').addEventListener('change', changeView);
 function followAccountLink() {
+  if (typeof lbEl !== 'undefined' && lbEl?.open) closeLb();
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('account');
   linkedAccount = Boolean(id);
@@ -428,6 +450,11 @@ function followAccountLink() {
     back.textContent='返回'+source.textContent;
   }
   if (!linkedAccount) { restoreView(); render(); restorePosition(); return; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(viewKey));
+    const sortEl = $('sortOrder');
+    sortEl.value = [...sortEl.options].some(o => o.value === saved?.sortOrder) ? saved.sortOrder : sortEl.options[0].value;
+  } catch {}
   filter = 'all'; $('markFilter').value = 'all'; $('multiOnly').checked = false; $('changedOnly').checked = false;
   $('search').value = id; setCursor(0); render();
 }

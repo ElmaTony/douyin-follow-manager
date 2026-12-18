@@ -335,6 +335,28 @@ try {
     const [download] = await Promise.all([page.waitForEvent('download'), click('#btnDown')]);
     assert.match(download.suggestedFilename(),/^decisions-.+-整个画廊-快照.+-导出[\d-]+_\d{6}\.txt$/);
     assert.equal(await fs.readFile(await download.path(), 'utf8'), copied);
+    // 筛选为已标保留并移回未审后，焦点应落在下一张卡片的「移回未审」按钮上。
+    await page.locator('#search').fill('');
+    await page.locator('#markFilter').selectOption('all');
+    const keepFocusCandidates = cfg.data.filter(d => !isRecorded(cfg, d.sec_uid) && !d.badgeFix && !cfg.protectedIds.includes(d.sec_uid) && !cfg.presetKeep.includes(d.sec_uid));
+    if (keepFocusCandidates.length >= 2) {
+      for (const item of keepFocusCandidates.slice(0, 2)) {
+        await page.locator('.card[data-sec="'+item.sec_uid+'"] .b-keep').click();
+        await settleDecisions(page);
+      }
+      await page.locator('#markFilter').selectOption('keep');
+      await page.locator('.card[data-sec="'+keepFocusCandidates[0].sec_uid+'"] .b-reset').click();
+      await settleDecisions(page);
+      const focusedReset = await page.evaluate(() => ({
+        sec: document.activeElement?.closest('.card')?.dataset?.sec,
+        mark: document.activeElement?.dataset?.mark,
+      }));
+      assert.equal(focusedReset.sec, keepFocusCandidates[1].sec_uid);
+      assert.equal(focusedReset.mark, 'none');
+      await page.locator('.card[data-sec="'+keepFocusCandidates[1].sec_uid+'"] .b-reset').click();
+      await settleDecisions(page);
+      await page.locator('#markFilter').selectOption('all');
+    }
     console.log(path.basename(file), '列表 / 四种宽度 / 标记恢复 / 筛选 / 导出 / 批量浏览通过');
   }
 
@@ -385,12 +407,35 @@ try {
     await page.keyboard.press('ArrowLeft');
     await page.locator('.slide img.active').dblclick();
     assert.ok(await page.locator('#lbZoom').isVisible());
-    await page.locator('.slide img.active').dblclick();
-    assert.ok(!await page.locator('#lbZoom').isVisible());
+    // 放大拖拽移出图片后松手，下一次单击背景仍可正常缩小而不会被残留的 lb.moved 吞掉。
+    const imgBox = await page.locator('.slide img.active').boundingBox();
+    assert.ok(imgBox);
+    await page.mouse.move(imgBox.x + imgBox.width / 2, imgBox.y + imgBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(8, 8, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(30);
+    await page.mouse.click(8, 120);
+    assert.ok(!await page.locator('#lbZoom').isVisible(), '拖出图片松手后点击背景应正常缩小');
   }
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#lb').evaluate(el => el.open), false);
   assert.ok(await cover.evaluate(el => el === document.activeElement));
+  // 打开灯箱期间通过 hashchange 跳转单人定位时应关闭灯箱并保持原有排序。
+  const targetCfg = await page.locator('#gallery-data').evaluate(el => JSON.parse(el.textContent));
+  if (targetCfg.data.length >= 2) {
+    await page.locator('#sortOrder').selectOption('followers');
+    await cover.click();
+    assert.equal(await page.locator('#lb').evaluate(el => el.open), true);
+    const linkedSec = targetCfg.data[1].sec_uid;
+    await page.evaluate(sec => { location.hash = '#account=' + encodeURIComponent(sec); }, linkedSec);
+    await page.waitForFunction(sec => document.querySelector('#search').value === sec, linkedSec);
+    assert.equal(await page.locator('#lb').evaluate(el => el.open), false, 'hashchange 跳转定位时应关闭已打开的灯箱');
+    assert.equal(await page.locator('#sortOrder').inputValue(), 'followers');
+    await page.locator('#returnToList').click();
+    assert.equal(await page.locator('#sortOrder').inputValue(), 'followers');
+    await page.locator('#sortOrder').selectOption('default');
+  }
   assert.deepEqual(errors, []);
   if (offline) { await checkLongReview(browser); await checkProfileTab(browser); await checkCrossDecisions(browser); }
 
@@ -500,8 +545,15 @@ async function checkProfileTab(browser) {
     await newTab.waitForURL(thirdUrl);
     assert.ok(tab.url().endsWith('?modal_id=1'),'应保留用户正在看的作品页');
     await newTab.close();
-    const [reopened]=await Promise.all([ctx.waitForEvent('page'),links.first().click()]);
-    await reopened.waitForURL(firstUrl);
+    // 抖音主页带无关查询参数（如 from_tab_name）时仍应复用同一专用标签页，不再多开新页。
+    const [reusedBase]=await Promise.all([ctx.waitForEvent('page'),links.first().click()]);
+    await reusedBase.waitForURL(firstUrl);
+    await reusedBase.goto(firstUrl+'?from_tab_name=main');
+    const pagesBeforeParam=ctx.pages().length;
+    await gallery.bringToFront();
+    await links.nth(1).click();
+    await reusedBase.waitForURL(secondUrl);
+    assert.equal(ctx.pages().length,pagesBeforeParam,'带普通查询参数的主页应继续复用专用标签页');
     console.log('专用主页标签页复用、关闭后再开、保留独立浏览内容通过');
   } finally { await ctx.close(); }
 }
@@ -607,7 +659,8 @@ async function checkCrossDecisions(browser) {
       assert.ok(!(await rows(page,'combined')).has(sec),'待复核不得进入联合名单');
     }
     await mark(page,sec,'unf'); await has(second,sec,'unf');
-    await page.locator('#clearFilters').click();
+    await page.reload();
+    assert.equal(await page.locator('#markFilter').inputValue(),'all','冲突已清零后刷新页面不应停留在隐藏的冲突视图');
     await mark(second,sec,'keep'); await has(page,sec,'keep');
     await mark(second,sec,'unf'); await has(page,sec,'unf');
     // Same displayed value, different revision. The older tab must not undo the newer choice.

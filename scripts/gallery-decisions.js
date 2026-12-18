@@ -53,7 +53,7 @@ function persistHistory() {
 }
 function latestUndo() {
   return historyStack.findLast(entry=>byId.has(entry.sec) && !fixedLabel(byId.get(entry.sec)) &&
-    (!linkedAccount || entry.sec===$('search').value));
+    (!linkedAccount || entry.sec===linkedAccountId));
 }
 // Web Locks serialize the read/check/write for edits and undo across Chrome tabs.
 async function withDecisionLock(sec,action) {

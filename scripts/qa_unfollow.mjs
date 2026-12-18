@@ -185,7 +185,40 @@ try {
   await skippedPage.locator('#queueConfirm').click();
   await skippedPage.waitForFunction(()=>!queueJob.running && queueJob.rows[0]?.sec==='sample-c' && queueJob.rows[0]?.code==='skipped');
   assert.match(await skippedPage.locator('#queueHint').innerText(),/已跳过 1 位/);
+  // 在结果视图停留时，另一页补充标记待取关应实时同步显示底部重试全部待取关按钮；进入 processUnfollow 执行阶段才变更标记也应记为 skipped。
+  await otherPage.locator('[data-sec="sample-c"] [data-mark="unf"]').click();
+  await skippedPage.waitForFunction(()=>document.getElementById('queueConfirm')?.hidden===false);
   await otherPage.close();
+  await context.close();
+  context=await chromium.launchPersistentContext(path.join(root,'browser'),{executablePath:CHROME,headless:true,serviceWorkers:'block'});
+  const midFlightPage=context.pages()[0];
+  midFlightPage.on('pageerror',e=>errors.push(e.message));
+  let flippedInFlight=false;
+  await attachGalleryUnfollow(context,files,{
+    verifyMain:async()=>{},
+    processUnfollow:(page,item,options)=>processUnfollow(page,item,{
+      ...options,
+      checkOwner:async()=>{},
+      stillPending:async()=>{
+        if (!flippedInFlight) {
+          flippedInFlight=true;
+          return true;
+        }
+        return false;
+      }
+    })
+  });
+  await context.route(/^https?:/,async route=>{
+    const u=new URL(route.request().url());
+    if (u.origin!=='https://www.douyin.com') return route.abort();
+    if (u.pathname.includes('/profile/other/')) return route.fulfill({json:{status_code:0,user:{...authors[2],unique_id:authors[2].douyin_id,follow_status:1}}});
+    return route.fulfill({contentType:'text/html;charset=utf-8',body:'<title>'+authors[2].nickname+'</title><p>抖音号：'+authors[2].douyin_id+'</p><button data-e2e="user-info-follow-btn">已关注</button>'});
+  });
+  await midFlightPage.goto(pathToFileURL(files[0]).href);
+  await midFlightPage.locator('#openQueue').click();
+  await midFlightPage.locator('#queueRows input').check();
+  await midFlightPage.locator('#queueConfirm').click();
+  await midFlightPage.waitForFunction(()=>!queueJob.running && queueJob.rows[0]?.sec==='sample-c' && queueJob.rows[0]?.code==='skipped');
   assert.deepEqual(clicked,['sample-a','sample-b']);
   assert.deepEqual(errors,[]);
   console.log('画廊内确认、跨页进度、排除与去重、过期标记、部分失败重试、标记变更跳过、登记与导出通过');

@@ -186,9 +186,9 @@ try {
       t.fail_count = (t.fail_count || 0) + 1;
       if (t.fail_count >= 5) {
         t.main_follow = 'skip_unknown';
-        t.note = '关注重试5次仍失败(无限制提示), 转人工: ' + (t.note || '');
+        t.note = '关注重试5次仍失败(无限制提示), 转人工: ' + clearNoteParts(t.note, 'main');
       } else {
-        t.note = (t.note ? t.note + '; ' : '') + `${detail}(第${t.fail_count}次, 继续下一个)`;
+        t.note = [clearNoteParts(t.note, 'main'), `${detail}(第${t.fail_count}次, 继续下一个)`].filter(Boolean).join('; ');
       }
       log(`!! 大号${detail}, ${t.main_follow}`);
     };

@@ -44,16 +44,18 @@ reuseProfile.addEventListener('change',()=>{
   try { localStorage.setItem(settingsPrefix+'reuse',reuseProfile.checked?'1':'0'); } catch {}
 });
 async function openInProfileTab(sec) {
-  let ok=false;
-  try { ok=await window.guanxuOpenProfile(sec); } catch {}
-  if (ok) recordDelivery(sec,'open');
-  else {
-    const message='主页未打开，可取消复用或用 Ctrl 单击另开';
-    if (lbEl.open) $('lbReviewStatus').textContent=message;
-    else toast(message);
+  let result=false;
+  try { result=await window.guanxuOpenProfile(sec); } catch {}
+  if (result===true) {
+    recordDelivery(sec,'open');
+    rowPos();
+    return true;
   }
+  const message=result==='busy'?'正在打开上一位主页，请稍候':'主页未打开，可取消复用或用 Ctrl 单击另开';
+  if (lbEl.open) $('lbReviewStatus').textContent=message;
+  else toast(message);
   rowPos();
-  return ok;
+  return false;
 }
 function profileClick(e) {
   const link=e.target.closest('a[data-profile]');
@@ -70,13 +72,21 @@ function profileClick(e) {
 document.addEventListener('click',profileClick);
 document.addEventListener('auxclick',profileClick);
 window.addEventListener('storage',e=>{
+  if (e.key===null) {
+    deliveries.clear();
+    for (const sec of byId.keys()) { loadDelivery(sec); refreshProfileLabel(sec); }
+    batchSize.value='5';
+    reuseProfile.checked=false;
+    rowPos();
+    return;
+  }
   if (e.key===settingsPrefix+'batchSize') {
     batchSize.value=e.newValue==='1'?'1':'5'; rowPos(); return;
   }
   if (e.key===settingsPrefix+'reuse') {
     reuseProfile.checked=!$('reuseSetting').hidden && e.newValue==='1'; return;
   }
-  if (!e.key?.startsWith(profilePrefix)) return;
+  if (!e.key.startsWith(profilePrefix)) return;
   const sec=e.key.slice(profilePrefix.length);
   if (byId.has(sec)) { loadDelivery(sec); refreshProfileLabel(sec); rowPos(); }
 });
@@ -134,7 +144,7 @@ $('btnRow').addEventListener('click', async e=>{
     for (const d of rest) recordDelivery(d.sec_uid,'copied');
     const last=view.indexOf(rest.at(-1));
     if (view===visible && pendingCursor===cursor && last>=cursor) setCursor(last+1);
-    toast('已打开 '+opened+' 个，另 '+rest.length+' 个链接已复制');
+    toast(opened ? '已打开 '+opened+' 个，另 '+rest.length+' 个链接已复制' : '浏览器拦截了弹窗，已复制 '+rest.length+' 个主页链接');
   } catch { toast('剩余主页链接未能复制，可允许弹窗后重试'); }
   finally { copyingBatch=false;rowPos(); }
 });

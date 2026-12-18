@@ -114,7 +114,7 @@ const expReview = accs.filter(([sec, a]) => {
   const w = Number.isInteger(f) ? f : a.works; // 与生成器同口径: 优先 profile 核验值
   return w == null || w < 20;
 }).length;
-const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid)).length;
+const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid) && (!snapValid || Object.hasOwn(snapLatest.accounts, x.sec_uid))).length;
 const prevRaw = j(path.join(DATA, 'snapshot_previous.json'));
 const previousAccounts = prevRaw?.accounts && typeof prevRaw.accounts === 'object' && !Array.isArray(prevRaw.accounts) ? prevRaw.accounts : {};
 const expStale = asOf === null ? null : accs.filter(([sec, account]) =>

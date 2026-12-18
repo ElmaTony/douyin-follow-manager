@@ -59,6 +59,7 @@ export function loadUnfollowList(file, limit = 0, { completedIds = null } = {}) 
   if (!items.length) throw new Error('名单为空');
   const keeps = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
   const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
+  if (!Array.isArray(keeps?.keeps) || !Array.isArray(bans)) throw new Error('保护名单或核验文件格式错误');
   const protectedIds = new Set([...keeps.keeps.map((d) => d.sec_uid), ...bans.filter((d) => d.status === 'banned').map((d) => d.sec_uid)]);
   const unique = new Map();
   for (const item of items) {
@@ -119,7 +120,9 @@ export function syncKeepEntries(entries, { dataDir = 'data' } = {}) {
     }
     touched.add(sec);
   }
-  writeJson(file, { ...list, keeps: [...bySec.values()] }, 2);
+  if (added > 0 || updated > 0 || !fs.existsSync(file)) {
+    writeJson(file, { ...list, keeps: [...bySec.values()] }, 2);
+  }
 
   const regFile = path.join(dataDir, 'unfollow_registry.json');
   if (touched.size > 0 && fs.existsSync(regFile)) {

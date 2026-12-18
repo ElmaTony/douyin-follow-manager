@@ -1148,3 +1148,49 @@ test('keep 命令与 open_review_env 在保留名单变更后同步更新画廊�
   assert.equal(opened.status, 0, opened.stderr);
   assert.deepEqual(galleryPayload(read('review_gallery.html')).protectedIds, []);
 });
+
+test('open_review_env 与 gen_suspect_gallery / doctor 保持跨画廊与过期嫌疑同步；keep list --all 与空导入不改写时间戳', () => {
+  reset();
+  const snapTime = '2026-06-01T00:00:00Z';
+  write('snapshot_latest.json', {
+    exported_at: snapTime,
+    accounts: {
+      'u-sync': { sec_uid: 'u-sync', nickname: '新名字', douyin_id: 'us', works: 2, n_visible: 0, times: [] },
+    },
+  });
+  write('ban_latest.json', [{ sec_uid: 'u-sync', status: 'normal', works_fresh: 2, secret: 0 }]);
+  write('suspects_latest.json', [{ sec_uid: 'stale-gone', nickname_now: '已移出', renamed: true, tier: 'mid' }]);
+  assert.equal(run('gen_review_gallery', {}).status, 0);
+  assert.equal(run('gen_stale_gallery', {}).status, 0);
+  assert.equal(run('gen_suspect_gallery', {}).status, 0);
+  assert.equal(galleryPayload(read('suspect_gallery.html')).data.length, 0);
+  const docCheck = run('doctor', {});
+  assert.equal(docCheck.status, 0, docCheck.stdout + '\n' + docCheck.stderr);
+
+  write('ledger.json', [{ idx: 1, sec_uid: 'u-sync', nickname: '旧名字', douyin_id: 'us' }]);
+  assert.equal(run('run', {}, ['gallery', 'all']).status, 0);
+  const oldTime = new Date(Date.now() - 10000);
+  fs.utimesSync(path.join(data, 'suspects_latest.json'), oldTime, oldTime);
+  fs.utimesSync(path.join(data, 'review_gallery.html'), oldTime, oldTime);
+  write('ledger.json', [{ idx: 1, sec_uid: 'u-sync', nickname: '另一旧名', douyin_id: 'us' }]);
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(data, 'ledger.json'), future, future);
+  const reopened = run('run', { review: true }, ['open', 'review']);
+  assert.equal(reopened.status, 0, reopened.stderr);
+  const reviewRow = galleryPayload(read('review_gallery.html')).data[0];
+  assert.ok(reviewRow.alsoIn.some(g => g.href === 'suspect_gallery.html'));
+
+  const manyKeeps = Array.from({ length: 35 }, (_, i) => ({
+    sec_uid: `keep-${i + 1}`, nickname: `保留者${i + 1}`, douyin_id: `kid_${i + 1}`,
+  }));
+  write('user_keep_list.json', { keeps: manyKeeps });
+  const beforeMtime = fs.statSync(path.join(data, 'user_keep_list.json')).mtimeMs;
+  write('only-unf.txt', 'u-sync\t新名字\tus\t取关\n');
+  const noopImp = run('run', {}, ['keep', 'import', 'data/only-unf.txt']);
+  assert.equal(noopImp.status, 0, noopImp.stderr);
+  assert.equal(fs.statSync(path.join(data, 'user_keep_list.json')).mtimeMs, beforeMtime);
+
+  const listAll = run('run', {}, ['keep', 'list', '--all']);
+  assert.equal(listAll.status, 0, listAll.stderr);
+  assert.match(listAll.stdout, /保留者35/);
+});

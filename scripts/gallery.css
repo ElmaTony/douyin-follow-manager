@@ -64,7 +64,7 @@ h1{font-family:var(--display);font-size:clamp(27px,3.15vw,49px);line-height:1.2;
 .refine,.view-options{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .refine{margin-top:12px;justify-content:space-between}
 .view-options select,#batchSize,#exportScope{font:inherit;font-size:12px;color:var(--ink);padding:6px 4px;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-width:100%}
-.view-options select:focus-visible,#exportScope:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.view-options select:focus-visible,#batchSize:focus-visible,#exportScope:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 .view-options button{font-size:12px;padding:7px 9px}
 .filters{gap:5px}
 .filters button{border-radius:30px;background:transparent;color:var(--muted);border-color:transparent;padding:7px 13px;font-size:12px}
@@ -107,7 +107,7 @@ h1{font-family:var(--display);font-size:clamp(27px,3.15vw,49px);line-height:1.2;
 #lb .top,#lb .bottom{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 22px}
 #lb .top{border-bottom:1px solid #ffffff20}
 #lb button{background:#ffffff0d;border:1px solid #ffffff44;color:white;font-size:20px;line-height:1;padding:6px 10px}
-#lb button:disabled{opacity:.35}#lb button:hover{background:#ffffff28}
+#lb button:disabled{opacity:.35}#lb button:hover:not(:disabled){background:#ffffff28}
 #lbZoom{display:none;font-size:12px;margin-right:12px}#lbZoom.on{display:inline}
 #lb .view{position:relative;flex:1;min-height:0;overflow:hidden}
 .runway{display:flex;align-items:center;height:100%;gap:32px;transition:transform .2s ease-out}
@@ -157,7 +157,7 @@ h1{font-family:var(--display);font-size:clamp(27px,3.15vw,49px);line-height:1.2;
 #queue p{font-size:14px;line-height:1.55;color:var(--muted)}#queue p:empty{display:none}
 #queue ol{list-style:none;margin:0;padding:0;overflow:auto;min-height:0}
 #queue li{padding:9px 2px;border-top:1px solid var(--line)}#queue label{width:100%;cursor:pointer}#queue input{accent-color:var(--accent)}
-#queue strong,#queue small{display:block;overflow-wrap:anywhere}#queue small,#queue em{color:var(--muted);font-size:12px;font-style:normal}
+#queue strong,#queue small{display:block;overflow-wrap:anywhere}#queue small,#queue em{color:var(--muted);font-size:12px;font-style:normal}#queue li em{flex-shrink:0;max-width:48%;text-align:right}
 #queue footer{justify-content:flex-end;padding-top:12px;border-top:1px solid var(--line)}
 #queue .primary{color:var(--on-accent);background:var(--accent)}#queue [hidden]{display:none}
 #queueSelect{align-self:flex-start;margin:0 0 8px}#queue footer{flex-wrap:wrap}

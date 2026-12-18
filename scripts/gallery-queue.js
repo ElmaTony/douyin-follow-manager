@@ -1,5 +1,5 @@
 let queueJob={running:false,rows:[],message:''}, queueMode='preview', previewRows=[], retryScope=false;
-let requesting=false, statusRequest=null;
+let requesting=false, openingQueue=false, statusRequest=null;
 const onlineQueue=typeof window.guanxuUnfollow==='function';
 const deferredKey='guanxu:queue-defer:'+new URL('.',location.href).href+':';
 const unresolved=code=>['failed','unverified','unstarted'].includes(code);
@@ -42,11 +42,16 @@ function drawPreview(rows,previous) {
 function updateQueueButton() {
   const size=candidates().length;
   $('openQueue').textContent=queueJob.running?'查看取关进度':size?'处理待取关（'+size+'）':queueJob.rows.length?'查看取关结果':'待取关（0）';
-  if (!$('queue').open || queueMode!=='preview') return;
+  if (!$('queue').open) return;
+  if (queueMode==='result') { if (!requesting) showQueueResult(); return; }
+  if (queueMode!=='preview') return;
   const current=pendingRows();
   if (current.length===previewRows.length && current.every((d,i)=>d.sec_uid===previewRows[i].sec_uid && d.rev===previewRows[i].rev)) return;
   drawPreview(current,new Map(selectedRows().map(d=>[d.sec_uid,d.rev])));
-  $('queueMessage').textContent='审阅标记已更新，请核对当前勾选。';
+  $('queueHint').textContent=retryScope
+    ? (current.length ? '仅列出上批未完成、仍标为待取关的同一笔决定。' : '上批未完成项已无仍标为「待取关」的记录。')
+    : (current.length ? '三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。' : '在博主卡片或作品预览中标为「待取关」，就会出现在这里。');
+  $('queueMessage').textContent=current.length ? '审阅标记已更新，请核对当前勾选。' : '审阅标记已更新，当前已无待取关账号。';
 }
 function previewQueue(onlyRetry=false,previous=null) {
   queueMode='preview'; retryScope=onlyRetry; state=readMarks();
@@ -87,17 +92,20 @@ function pollQueue() {
     const changed=JSON.stringify(receipts)!==JSON.stringify(fresh);
     const progress=JSON.stringify(queueJob)!==JSON.stringify(job);
     receipts=fresh; queueJob=job;
-    if (changed) refreshDecisions(); else if (progress) updateQueueButton();
+    if (changed) refreshDecisions('receipt'); else if (progress) updateQueueButton();
     if ($('queue').open && (queueMode==='result' || job.running) && (progress || changed)) showQueueResult();
   }).catch(()=>{ if ($('queue').open) $('queueMessage').textContent='无法读取处理进度，请检查工作台连接。'; })
     .finally(()=>{ statusRequest=null; });
   return statusRequest;
 }
 $('openQueue').onclick=async()=>{
-  if (requesting) return;
-  await pollQueue();
-  if (queueJob.running || (queueJob.rows.length && (!candidates().length || queueJob.message))) showQueueResult(); else previewQueue();
-  if (!$('queue').open) $('queue').showModal();
+  if (requesting || openingQueue) return;
+  openingQueue=true;
+  try {
+    await pollQueue();
+    if (queueJob.running || (queueJob.rows.length && (!candidates().length || queueJob.message))) showQueueResult(); else previewQueue();
+    if (!$('queue').open) $('queue').showModal();
+  } finally { openingQueue=false; }
 };
 function rememberChoice(box) {
   const d=previewRows[Number(box.dataset.index)];
@@ -123,7 +131,19 @@ $('queueSelect').onclick=()=>{
   countSelected();
 };
 window.addEventListener('storage',event=>{
-  if (!event.key?.startsWith(deferredKey) || !$('queue').open || queueMode!=='preview') return;
+  if (!$('queue').open || queueMode!=='preview') return;
+  if (event.key===null) {
+    for (const [i,d] of previewRows.entries()) {
+      const box=$('queueRows').querySelector('[data-index="'+i+'"]');
+      if (!box) continue;
+      let saved=null;
+      try { saved=localStorage.getItem(deferredKey+d.sec_uid); } catch {}
+      box.checked=saved!==JSON.stringify([snapshotAt,d.rev]);
+    }
+    countSelected();
+    return;
+  }
+  if (!event.key.startsWith(deferredKey)) return;
   const i=previewRows.findIndex(d=>deferredKey+d.sec_uid===event.key);
   if (i>=0) {
     const box=$('queueRows').querySelector('[data-index="'+i+'"]');
@@ -145,8 +165,17 @@ $('queueConfirm').onclick=async()=>{
     if (statusRequest) await statusRequest;
     await pollQueue(); showQueueResult();
   } catch (err) {
-    previewQueue(retryScope,new Map(selected.map(d=>[d.sec_uid,d.rev])));
-    $('queueMessage').textContent=String(err.message).split('\n')[0].replace(/^.*?Error: /,'');
+    const msg=String(err.message).split('\n')[0].replace(/^.*?Error: /,'');
+    if (msg.includes('已有取关任务')) {
+      if (statusRequest) await statusRequest;
+      await pollQueue();
+      if (queueJob.running) showQueueResult();
+      else { previewQueue(retryScope,new Map(selected.map(d=>[d.sec_uid,d.rev]))); $('queueMessage').textContent=msg; }
+    } else {
+      previewQueue(retryScope,new Map(selected.map(d=>[d.sec_uid,d.rev])));
+      $('queueMessage').textContent=msg;
+    }
+    if (!$('queue').open) toast(msg);
   } finally { setQueueBusy(false); if (queueMode==='preview') countSelected(); else showQueueResult(); }
 };
 $('queuePrevious').onclick=()=>{ if (requesting) return; if (queueMode==='result') previewQueue(); else showQueueResult(); };

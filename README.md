@@ -4,7 +4,7 @@
   <p><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
   <p><strong>在 Windows 上安全审阅、整理和迁移自己的抖音关注列表。</strong></p>
   <p>采集大号关注快照与近期作品，从低作品、停更与改名转向三个维度筛选复核，支持画廊内直连取关与双账号增量迁移。</p>
-  <p><a href="#下载">下载 v0.5.6</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="#开源协议">开源协议</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
+  <p><a href="#下载">下载 v0.5.7</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="#开源协议">开源协议</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
   <img src="assets/dashboard.png" width="840" alt="示例工作台，显示迁移进度及三个审阅画廊">
   <p><sub>截图中的账号、数量和迁移结果均为虚构示例。</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | 平台 | 下载 | 运行环境 |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.6/douyin-follow-manager-0.5.6-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.6/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/douyin-follow-manager-0.5.7-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
 
 ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playwright Core 依赖，完整解压到可写目录即可运行。源码归档与历史发行版可在 [Releases 页面](https://github.com/ElmaTony/douyin-follow-manager/releases)查看。
 

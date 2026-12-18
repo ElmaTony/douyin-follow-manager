@@ -21,7 +21,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.6.0")]
+[assembly: AssemblyVersion("0.5.7.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -100,16 +100,17 @@ namespace FollowDesk {
             LocalButton("Check",()=>Run("项目自检","check"));
             LocalButton("Compare",()=>Run("快照变化对比","diff"));
             LocalButton("ResetHeld",()=>Run("重置异常挂起记录","reset-held"));
-            ExclusiveButton("Rebuild",()=>Run("重建三个画廊","gallery","all"));
+            LocalButton("ViewKeep",()=>Run("查看永久保留名单","keep","list","--all"));
+            ExclusiveButton("Rebuild",()=>Run("重建三个画廊",true,"gallery","all"));
             ExclusiveButton("Online",()=>Confirm("更新审阅数据？","将使用大号读取关注列表和作品，核验后更新本地快照和三个画廊。关注较多时可能需要较长时间。")
-                ? Run("在线更新审阅数据","refresh") : Task.FromResult(0));
-            ExclusiveButton("Registry",()=>Run("刷新大号取关登记表","registry"));
-            LocalButton("AcceptRefollow",()=>Confirm("确认保留重新关注的账号？","将把当前重新出现在大号关注中的账号从取关登记表移出，后续不再提醒或拦截。")
-                ? Run("确认重新关注账号","accept-refollow","--all") : Task.FromResult(0));
+                ? Run("在线更新审阅数据",true,"refresh") : Task.FromResult(0));
+            ExclusiveButton("Registry",()=>Run("刷新大号取关登记表",true,"registry"));
+            ExclusiveButton("AcceptRefollow",()=>Confirm("确认保留重新关注的账号？","将把当前重新出现在大号关注中的账号从取关登记表移出，后续不再提醒或拦截。")
+                ? Run("确认重新关注账号",true,"accept-refollow","--all") : Task.FromResult(0));
             ExclusiveButton("Transfer",()=>Confirm("开始增量迁移？","将核对当前登录的两个账号，执行大号关注和小号取关。")
-                ? Run("增量迁移","transfer") : Task.FromResult(0));
+                ? Run("增量迁移",true,"transfer") : Task.FromResult(0));
             LocalButton("Preview",()=>ListAction("Preview"));
-            LocalButton("ImportKeep",()=>ListAction("Keep"));
+            ExclusiveButton("ImportKeep",()=>ListAction("Keep"));
             foreach(var name in new[]{"Dry","Execute"}) {
                 string action=name; ExclusiveButton(name,()=>ListAction(action));
             }
@@ -122,6 +123,18 @@ namespace FollowDesk {
             Get<Button>("Refresh").Click+=async(s,e)=>await Refresh();
             Get<Button>("Stop").Click+=(s,e)=>Stop(false);
             Get<Button>("ShowLog").Click+=(s,e)=>Get<RadioButton>("NavLog").IsChecked=true;
+            Get<Button>("CopyLog").Click+=(s,e)=>{
+                string text=Get<TextBox>("Output").Text;
+                if(String.IsNullOrEmpty(text)) { Status("暂无任务记录可复制"); return; }
+                try { Clipboard.SetText(text); Status("任务记录已复制"); }
+                catch(Exception ex) { Message("复制失败："+ex.Message); }
+            };
+            Get<Button>("ClearLog").Click+=(s,e)=>{
+                string _;
+                while(lines.TryDequeue(out _)) { }
+                Get<TextBox>("Output").Clear();
+                Get<TextBlock>("LogEmpty").Visibility=Visibility.Visible;
+            };
             Get<Button>("Report").Click+=(s,e)=>{
                 try { var file=Path.Combine(root,"data","doctor_report.txt");
                     if(!File.Exists(file)) throw new IOException("请先运行项目自检。");
@@ -276,11 +289,19 @@ namespace FollowDesk {
             bool hasAlerts=data!=null && data.refollowAlerts>0;
             var accept=Get<Button>("AcceptRefollow");
             accept.Visibility=hasAlerts ? Visibility.Visible : Visibility.Collapsed;
-            accept.IsEnabled=canLocal && hasAlerts;
+            accept.IsEnabled=canExclusive && hasAlerts;
+            accept.ToolTip=galleryOpen ? "审阅画廊打开期间暂不可修改取关登记表，请先关闭浏览器" : "确认当前重关账号并将其从取关登记表移出";
+            var importKeep=Get<Button>("ImportKeep");
+            importKeep.ToolTip=galleryOpen ? "审阅画廊打开期间暂不可修改保留名单，请先关闭浏览器" : "将名单中标为「保留」的账号加入永久保留名单";
             foreach(var name in galleryButtons.Keys) {
                 int? count=null;
                 if(data!=null && data.galleries!=null) data.galleries.TryGetValue(galleryButtons[name],out count);
-                Get<Button>(name).IsEnabled=canExclusive && count.HasValue;
+                var btn=Get<Button>(name);
+                btn.IsEnabled=canExclusive && count.HasValue;
+                btn.ToolTip=!count.HasValue ? "请先在线更新或从快照重建画廊"
+                    : galleryOpen ? "审阅画廊已打开，关闭浏览器后可再次打开"
+                    : (busy || refreshing) ? "当前有任务正在运行，请稍候"
+                    : "在审阅浏览器中打开此画廊";
             }
             Get<Button>("Stop").IsEnabled=!stopping && !galleryStopping && (busy || galleryOpen);
             Get<Button>("Stop").Visibility=(busy || galleryOpen)?Visibility.Visible:Visibility.Collapsed;
@@ -344,7 +365,7 @@ namespace FollowDesk {
             if(!File.Exists(file)) throw new IOException("请选择存在的决定名单或 CSV 清单。");
             if(action=="Keep") {
                 if(!Confirm("确认导入永久保留名单？","名单："+file+"\n将把名单中标为「保留」的账号加入永久保留名单（user_keep_list.json），并自动移出重关提醒。")) return Task.FromResult(0);
-                return Run("导入永久保留名单","keep","import",file);
+                return Run("导入永久保留名单",true,"keep","import",file);
             }
             string limit=Get<TextBox>("Limit").Text.Trim(); int n;
             if(limit!="" && (!int.TryParse(limit,NumberStyles.None,CultureInfo.InvariantCulture,out n) || n<1))
@@ -355,7 +376,7 @@ namespace FollowDesk {
                 if(!Confirm("确认大号执行取关？","名单："+file+"\n数量上限："+(limit==""?"全部候选":limit)+"\n将对核对通过的账号实际执行取关。")) return Task.FromResult(0);
                 args.Add("--execute");
             }
-            return Run(action=="Preview"?"本地名单预览":action=="Dry"?"在线核对名单":"执行大号取关",args.ToArray());
+            return Run(action=="Preview"?"本地名单预览":action=="Dry"?"在线核对名单":"执行大号取关",action!="Preview",args.ToArray());
         }
         async Task WaitRefreshIfNeeded() {
             var wait=activeRefresh;
@@ -379,10 +400,10 @@ namespace FollowDesk {
                     Status(title+" · 失败（退出码 "+loginCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+loginCode+"）"); return;
                 }
                 Status(title+" · 正在核验登录身份");
-                var inspectLines=new List<string>();
+                var inspectLines=new ConcurrentQueue<string>();
                 int inspectCode=await runner.Run(
                     new[]{"scripts/run.mjs","setup",role,"--inspect"},
-                    line=>{ inspectLines.Add(line); },
+                    line=>{ inspectLines.Enqueue(line); },
                     output);
                 if(stopping || closeRequested) {
                     Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
@@ -391,7 +412,7 @@ namespace FollowDesk {
                     foreach(var l in inspectLines) lines.Enqueue(l);
                     Status(title+" · 失败（退出码 "+inspectCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+inspectCode+"）"); return;
                 }
-                string jsonLine=inspectLines.LastOrDefault(l=>l!=null && l.TrimStart().StartsWith("{",StringComparison.Ordinal));
+                string jsonLine=inspectLines.ToArray().LastOrDefault(l=>l!=null && l.TrimStart().StartsWith("{",StringComparison.Ordinal));
                 var info=jsonLine==null?null:new JavaScriptSerializer().Deserialize<AccountInspect>(jsonLine);
                 if(info==null || String.IsNullOrEmpty(info.short_id)) {
                     Status(title+" · 失败"); lines.Enqueue("未能读取到登录账号信息，请重试。"); return;
@@ -440,9 +461,10 @@ namespace FollowDesk {
             if(closeRequested) { if(!busy && !windowClosed) GC.KeepAlive(Window.Dispatcher.BeginInvoke(new Action(Window.Close))); }
             else if(!windowClosed) await Refresh();
         }
-        async Task Run(string title,params string[] args) {
+        Task Run(string title,params string[] args) { return Run(title,false,args); }
+        async Task Run(string title,bool exclusive,params string[] args) {
             await WaitRefreshIfNeeded();
-            if(busy || refreshing || windowClosed) return;
+            if(busy || refreshing || windowClosed || (exclusive && galleryOpen)) return;
             busy=true; stopping=false; Controls(); Status(title+" · 正在运行");
             lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
             if(args.Length==0 || args[0]!="open") Get<RadioButton>("NavLog").IsChecked=true;
@@ -502,6 +524,9 @@ namespace FollowDesk {
                 } catch(Exception ex) {
                     data=null; ShowData();
                     Get<TextBlock>("Warnings").Text="本地数据读取失败："+ex.Message;
+                    lines.Enqueue("[WARN] 本地数据读取失败："+ex.Message);
+                    Flush();
+                    Status("刷新本地数据 · 失败");
                 } finally {refreshing=false; Controls();}
             } while(refreshPending && !busy && !closeRequested && !windowClosed);
         }
@@ -535,13 +560,21 @@ namespace FollowDesk {
             var all=data==null || data.ledger==null?new LedgerRow[0]:data.ledger;
             var q=Get<TextBox>("Search").Text.Trim();
             var rows=all.Where(r=>(Get<CheckBox>("PendingOnly").IsChecked!=true || r.Pending) &&
-                ((r.Name??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
+                (r.Id.ToString(CultureInfo.InvariantCulture).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
+                 (r.Name??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.Account??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.MainLabel??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.AltLabel??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.Note??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)).ToList();
             Get<DataGrid>("Rows").ItemsSource=rows;
             Get<TextBlock>("MatchCount").Text=rows.Count+" / "+all.Length;
+            var empty=Get<TextBlock>("LedgerEmpty");
+            if(rows.Count==0) {
+                empty.Text=all.Length==0 ? "暂无迁移台账记录。" : "没有匹配的台账记录，可调整搜索词或取消「仅待处理」。";
+                empty.Visibility=Visibility.Visible;
+            } else {
+                empty.Visibility=Visibility.Collapsed;
+            }
         }
     }
     internal static class Program {

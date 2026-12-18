@@ -37,30 +37,34 @@ const hasValidSnapshot = Boolean(
 const commonDeps = [
   'snapshot_latest.json',
   'snapshot_previous.json',
+  'suspects_latest.json',
   'ban_latest.json',
   'user_keep_list.json',
   'unfollow_registry.json',
   'review_pending.json',
   'gallery_preset_keep.json',
 ];
-const needUpgrade = [];
+const needUpgrade = new Set();
+const existingKinds = [];
 for (const [kind,name] of files) {
   const file=path.join(DATA,name);
   if (!fs.existsSync(file)) continue;
+  existingKinds.push(kind);
   const prefix=Buffer.alloc(512), fd=fs.openSync(file,'r');
-  try { fs.readSync(fd,prefix,0,prefix.length,0); } finally { fs.closeSync(fd); }
-  if (!prefix.toString('utf8').includes(templateTag)) {
-    needUpgrade.push(kind);
+  let readBytes=0;
+  try { readBytes=fs.readSync(fd,prefix,0,prefix.length,0); } finally { fs.closeSync(fd); }
+  if (!prefix.toString('utf8',0,readBytes).includes(templateTag)) {
+    needUpgrade.add(kind);
     continue;
   }
   if (!hasValidSnapshot) continue;
   const htmlTime = fs.statSync(file).mtimeMs;
-  const deps = kind === 'suspect' ? [...commonDeps, 'suspects_latest.json', 'ledger.json'] : commonDeps;
+  const deps = kind === 'suspect' ? [...commonDeps, 'ledger.json'] : commonDeps;
   const stale = deps.some((dep) => {
     const depPath = path.join(DATA, dep);
     return fs.existsSync(depPath) && fs.statSync(depPath).mtimeMs > htmlTime;
   });
-  if (stale) needUpgrade.push(kind);
+  if (stale) needUpgrade.add(kind);
 }
 const suspectsStale = (() => {
   if (!hasValidSnapshot) return false;
@@ -72,9 +76,10 @@ const suspectsStale = (() => {
     return fs.existsSync(p) && fs.statSync(p).mtimeMs > susTime;
   });
 })();
-if (hasValidSnapshot && needUpgrade.length) {
+if (hasValidSnapshot && (needUpgrade.size || suspectsStale)) {
   if (suspectsStale) {
     await import('./build_suspects_latest.mjs');
+    for (const kind of existingKinds) needUpgrade.add(kind);
   }
   for (const kind of needUpgrade) await import('./gen_'+kind+'_gallery.mjs');
 }

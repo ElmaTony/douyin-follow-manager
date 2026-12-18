@@ -113,7 +113,9 @@ try {
     Save-Window (Join-Path $testDir 'ledger.png')
     $window.FindName('Search').Text = '__no_match__'
     Assert-Ui ($window.FindName('Rows').Items.Count -eq 0) 'Ledger search failed'
+    Assert-Ui ($window.FindName('LedgerEmpty').Visibility -eq 'Visible') 'LedgerEmpty should be visible when search matches nothing'
     $window.FindName('Search').Clear()
+    Assert-Ui ($window.FindName('LedgerEmpty').Visibility -eq 'Collapsed') 'LedgerEmpty should collapse when rows are shown'
     $window.FindName('PendingOnly').IsChecked = $true
     $pending = @($expected | Where-Object {
         $done = ($_.alt_unfollow -eq 'done') -or (($_.main_follow -in @('done','already')) -and ($_.alt_unfollow -eq 'skip_not_following'))
@@ -177,6 +179,15 @@ try {
     Click-Button 'Preview'
     Wait-Ui { $window.FindName('Status').Text.Contains('失败') -and $window.FindName('Refresh').IsEnabled }
     Assert-Ui ($window.FindName('Output').Text.Contains('四列决定名单')) 'Failure reason is missing'
+    $window.FindName('NavActions').IsChecked = $true
+    $exclusiveList = $desk.GetType().GetField('exclusiveButtons', $flags).GetValue($desk)
+    Assert-Ui ($exclusiveList.Contains($window.FindName('ImportKeep'))) 'ImportKeep must be in exclusiveButtons'
+    Assert-Ui ($exclusiveList.Contains($window.FindName('AcceptRefollow'))) 'AcceptRefollow must be in exclusiveButtons'
+    Click-Button 'ViewKeep'
+    Wait-Ui { $window.FindName('Status').Text -eq '查看永久保留名单 · 已完成' -and $window.FindName('Refresh').IsEnabled }
+    Assert-Ui ($window.FindName('Output').Text.Contains('永久保留名单共')) 'ViewKeep did not print keep list'
+    Click-Button 'ClearLog'
+    Assert-Ui ($window.FindName('Output').Text -eq '' -and $window.FindName('LogEmpty').Visibility -eq 'Visible') 'ClearLog should clear Output and restore LogEmpty'
     $window.FindName('NavHome').IsChecked = $true
     $window.Width = $window.MinWidth
     $window.Height = $window.MinHeight
@@ -202,7 +213,7 @@ try {
     $stopMethod = $desk.GetType().GetMethod('Stop', $flags)
     $null = $stopMethod.Invoke($desk, [object[]]@($true, $cancelArgs))
     Assert-Ui (!$cancelArgs.Cancel) 'Stop during Window.Closing when idle should clear Cancel without calling Close()'
-    Write-Output "PASS: dashboard, refollow alerts, ledger search, pending filter, reset-held, self-check, warning output, preview, invalid input, minimum size, child-process cancellation"
+    Write-Output "PASS: dashboard, refollow alerts, ledger search, empty state, pending filter, reset-held, view-keep, clear-log, self-check, warning output, preview, invalid input, minimum size, child-process cancellation"
     if ($KeepScreenshots -and !$useFixture) { Write-Output $screen }
 } finally {
     try { if ($null -ne $window) { $window.Close() } } finally {

@@ -99,11 +99,12 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
   if (execute && (normText(status.nickname) !== expectedNick || !idMatched)) {
     return failure('线上身份与审阅名单不一致');
   }
-  if (execute && !(await stillPending())) return failure('审阅决定已变化');
+  if (execute && !(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
   if (status.follow_status === 0) {
     if (execute) {
       await checkOwner(page);
-      if (protectedAccounts().has(item.sec_uid) || !(await stillPending())) return failure('登记前标记已变化');
+      if (protectedAccounts().has(item.sec_uid)) return failure('账号受保护');
+      if (!(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
       register(item, 'absent');
     }
     return { code: 'absent', detail: '核对时已未关注' };
@@ -113,7 +114,8 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
   const control = page.locator(FOLLOW_BTN_SELECTOR + ':visible').filter({ hasText: FOLLOWING_BTN_RE });
   if ((await control.count()) === 0) return failure('未找到已关注按钮');
   await checkOwner(page);
-  if (protectedAccounts().has(item.sec_uid) || !(await stillPending())) return failure('审阅决定或保护状态已变化');
+  if (protectedAccounts().has(item.sec_uid)) return failure('账号受保护');
+  if (!(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
   await control.first().click({ timeout: 4000 });
   let confirmed = false;
   for (let check = 0; check < 5; check++) {
@@ -138,7 +140,8 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
       const button = (await pickUniqueButton(scoped)) || (await pickUniqueButton(explicit)) || (await pickUniqueButton(fallbackScoped));
       if (button) {
         await checkOwner(page);
-        if (protectedAccounts().has(item.sec_uid) || !(await stillPending())) return failure('确认前标记已变化');
+        if (protectedAccounts().has(item.sec_uid)) return failure('账号受保护');
+        if (!(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
         await button.click({ timeout: 3000 });
         confirmed = true;
       }

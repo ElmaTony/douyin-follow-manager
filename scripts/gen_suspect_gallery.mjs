@@ -7,13 +7,15 @@ import { buildGallery } from './gallery.mjs';
 
 const all = readJson('data/suspects_latest.json');
 if (!all) { console.error('缺少 suspects_latest.json, 先跑 build_suspects_latest.mjs'); process.exit(1); }
+const snap = readJson('data/snapshot_latest.json');
+const snapAccounts = snap?.accounts && typeof snap.accounts === 'object' && !Array.isArray(snap.accounts) ? snap.accounts : null;
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
 const banned = new Set(bans.filter((b) => b.status === 'banned').map((b) => b.sec_uid));
 let pend = new Set();
 try { pend = new Set((JSON.parse(fs.readFileSync('data/review_pending.json', 'utf8')).pending || []).map((p) => p.sec_uid)); } catch {}
 
 const data = all
-  .filter((x) => !banned.has(x.sec_uid))
+  .filter((x) => !banned.has(x.sec_uid) && (!snapAccounts || Object.hasOwn(snapAccounts, x.sec_uid)))
   .map((x) => {
     const caps = (x.new_captions || []).filter(Boolean).slice(0, 2);
     const lines = [];
