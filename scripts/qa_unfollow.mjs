@@ -104,6 +104,8 @@ try {
   await page.waitForFunction(()=>!queueJob.running && queueJob.rows.length===2,null,{timeout:35000});
   assert.deepEqual(clicked,['sample-a']);
   assert.equal(await page.locator('#queueTitle').innerText(),'上批取关结果');
+  const statusClasses=await page.locator('#queueRows em').evaluateAll(els=>els.map(e=>e.className));
+  assert.ok(statusClasses.includes('q-ok') && statusClasses.includes('q-err'), '结果行应带 q-ok/q-err 语义样式类');
   await page.setViewportSize({width:320,height:650});
   assert.ok(await page.locator('#queue').evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.setViewportSize({width:1280,height:800});
@@ -185,9 +187,25 @@ try {
   await skippedPage.locator('#queueConfirm').click();
   await skippedPage.waitForFunction(()=>!queueJob.running && queueJob.rows[0]?.sec==='sample-c' && queueJob.rows[0]?.code==='skipped');
   assert.match(await skippedPage.locator('#queueHint').innerText(),/已跳过 1 位/);
-  // 在结果视图停留时，另一页补充标记待取关应实时同步显示底部重试全部待取关按钮；进入 processUnfollow 执行阶段才变更标记也应记为 skipped。
+  assert.equal(await skippedPage.locator('#queueRows em').first().getAttribute('class'), 'q-skip');
+  // 在结果视图停留时，另一页补充标记待取关应实时同步显示底部重试全部待取关按钮；提交期间跨页 storage 事件不应篡改禁用中的复选框。
   await otherPage.locator('[data-sec="sample-c"] [data-mark="unf"]').click();
   await skippedPage.waitForFunction(()=>document.getElementById('queueConfirm')?.hidden===false);
+  await skippedPage.locator('#queueConfirm').click();
+  assert.equal(await skippedPage.locator('#queueRows input').count(), 1);
+  await skippedPage.evaluate(() => {
+    setQueueBusy(true);
+    const box = document.querySelector('#queueRows input');
+    box.checked = true;
+    localStorage.setItem(deferredKey + 'sample-c', JSON.stringify([snapshotAt, previewRows[0].rev]));
+    window.dispatchEvent(new StorageEvent('storage', { key: deferredKey + 'sample-c', newValue: JSON.stringify([snapshotAt, previewRows[0].rev]), storageArea: localStorage }));
+  });
+  assert.equal(await skippedPage.locator('#queueRows input').isChecked(), true, '提交期间跨页 storage 事件不应改写禁用中的复选框');
+  assert.equal(await skippedPage.locator('#queueRows input').isDisabled(), true);
+  await skippedPage.evaluate(() => {
+    localStorage.removeItem(deferredKey + 'sample-c');
+    setQueueBusy(false);
+  });
   await otherPage.close();
   await context.close();
   context=await chromium.launchPersistentContext(path.join(root,'browser'),{executablePath:CHROME,headless:true,serviceWorkers:'block'});

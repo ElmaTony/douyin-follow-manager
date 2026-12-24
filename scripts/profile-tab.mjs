@@ -46,7 +46,7 @@ export async function attachProfileTab(context, galleryPaths) {
       await tab.bringToFront();
       return true;
     } catch {
-      if (created && !created.isClosed() && created.url()==='about:blank') await created.close().catch(()=>{});
+      if (created && !created.isClosed() && (created.url()==='about:blank' || created.url().startsWith('chrome-error://'))) await created.close().catch(()=>{});
       return false;
     }
     finally { opening=false; }

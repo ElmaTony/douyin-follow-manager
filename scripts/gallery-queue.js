@@ -44,7 +44,8 @@ function updateQueueButton() {
   $('openQueue').textContent=queueJob.running?'查看取关进度':size?'处理待取关（'+size+'）':queueJob.rows.length?'查看取关结果':'待取关（0）';
   if (!$('queue').open) return;
   if (queueMode==='result') { if (!requesting) showQueueResult(); return; }
-  if (queueMode!=='preview') return;
+  if (queueMode!=='preview' || requesting) return;
+  $('queuePrevious').hidden=!queueJob.rows.length;
   const current=pendingRows();
   if (current.length===previewRows.length && current.every((d,i)=>d.sec_uid===previewRows[i].sec_uid && d.rev===previewRows[i].rev)) return;
   drawPreview(current,new Map(selectedRows().map(d=>[d.sec_uid,d.rev])));
@@ -59,10 +60,23 @@ function previewQueue(onlyRetry=false,previous=null) {
   $('queuePrevious').hidden=!queueJob.rows.length;
   $('queuePrevious').textContent='上批结果';
   $('queueTitle').textContent=onlyRetry?'核对上批未完成项':'核对待取关名单';
-  $('queueHint').textContent=onlyRetry?'仅列出上批未完成、仍标为待取关的同一笔决定。':
-    rows.length?'三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。':'在博主卡片或作品预览中标为「待取关」，就会出现在这里。';
+  $('queueHint').textContent=onlyRetry
+    ? (rows.length ? '仅列出上批未完成、仍标为待取关的同一笔决定。' : '上批未完成项已无仍标为「待取关」的记录。')
+    : (rows.length ? '三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。' : '在博主卡片或作品预览中标为「待取关」，就会出现在这里。');
   $('queueMessage').textContent=onlineQueue?'':'要在这里执行取关，请从关序工作台打开此画廊。';
   drawPreview(rows,previous);
+  if ($('queue').open) {
+    const active=document.activeElement;
+    if (!active || !$('queue').contains(active) || active.disabled || active.hidden || active.offsetParent===null) {
+      ($('queueRows').querySelector('input:not(:disabled)') || $('queueReturn') || $('queueClose'))?.focus({preventScroll:true});
+    }
+  }
+}
+function queueRowClass(code) {
+  if (code==='done' || code==='absent') return 'q-ok';
+  if (unresolved(code)) return 'q-err';
+  if (code==='skipped') return 'q-skip';
+  return 'q-run';
 }
 function showQueueResult() {
   queueMode='result';
@@ -75,7 +89,7 @@ function showQueueResult() {
   const retry=queueJob.stamp===snapshotAt && rows.some(d=>unresolved(d.code) && pending.has(d.sec) && (recordFor(d.sec)?.rev || 'legacy')===d.rev);
   $('queueTitle').textContent=queueJob.running?'正在处理取关':'上批取关结果';
   $('queueHint').textContent='共 '+rows.length+' 位 · 已确认未关注 '+done+' 位'+(skipped?' · 已跳过 '+skipped+' 位':'')+(failed?' · 未完成 '+failed+' 位':'');
-  $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em>'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
+  $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em class="'+queueRowClass(d.code)+'">'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
   $('queueMessage').textContent=queueJob.message || (queueJob.running?'可以继续审阅或切换画廊。请保持审阅浏览器打开。':'已核实的结果已写入本机取关登记表。');
   $('queuePrevious').hidden=queueJob.running || !retry;
   $('queuePrevious').textContent='全部待取关';
@@ -131,7 +145,7 @@ $('queueSelect').onclick=()=>{
   countSelected();
 };
 window.addEventListener('storage',event=>{
-  if (!$('queue').open || queueMode!=='preview') return;
+  if (event.storageArea!==localStorage || requesting || !$('queue').open || queueMode!=='preview') return;
   if (event.key===null) {
     for (const [i,d] of previewRows.entries()) {
       const box=$('queueRows').querySelector('[data-index="'+i+'"]');

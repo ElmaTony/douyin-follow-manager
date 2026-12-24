@@ -62,6 +62,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
   const services={backgroundTab,verifyMain,processUnfollow,itemDelayMs:()=>1200+Math.floor(Math.random()*1000),...overrides};
   const allowed = new Set(paths.map(p=>normalizeFileUrl(pathToFileURL(path.resolve(p)).href)));
   let job=restoreBatch(), snapshotSignature, snapshotAtOnDisk;
+  let registrySignature = null, cachedReceipts = {};
   const checkpoint=()=>writeJson(lastBatchFile,job);
   function snapshotMatches(stamp) {
     const file='data/snapshot_latest.json';
@@ -96,8 +97,25 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
     throw new Error('画廊已关闭或正在更新，请重新打开后核对');
   }
   function receipts() {
-    return Object.fromEntries(Object.entries(readRegistry().entries).filter(([,e])=>e.verified_at)
-      .map(([id,e])=>[id,{at:e.verified_at,rev:e.review_revision}]));
+    const file='data/unfollow_registry.json';
+    if (!fs.existsSync(file)) {
+      registrySignature=null;
+      cachedReceipts={};
+      return cachedReceipts;
+    }
+    try {
+      const st=fs.statSync(file,{bigint:true});
+      const sig=[st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':');
+      if (sig===registrySignature) return cachedReceipts;
+      const fresh=Object.fromEntries(Object.entries(readRegistry().entries).filter(([,e])=>e.verified_at)
+        .map(([id,e])=>[id,{at:e.verified_at,rev:e.review_revision}]));
+      registrySignature=sig;
+      cachedReceipts=fresh;
+      return cachedReceipts;
+    } catch (err) {
+      registrySignature=null;
+      throw err;
+    }
   }
   async function run(source,stamp,items) {
     let tab;

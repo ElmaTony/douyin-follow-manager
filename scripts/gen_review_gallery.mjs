@@ -7,9 +7,14 @@ import { readJson, lowWorksUncertainty, writeTextAtomic } from './core.mjs';
 import { buildGallery } from './gallery.mjs';
 
 const snap = readJson('data/snapshot_latest.json');
-if (!snap) { console.error('缺少 snapshot_latest.json'); process.exit(1); }
+if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !snap.accounts || typeof snap.accounts !== 'object' || Array.isArray(snap.accounts)) {
+  console.error('缺少或损坏 snapshot_latest.json'); process.exit(1);
+}
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
+if (!Array.isArray(bans)) throw new Error('处罚核验文件 ban_latest.json 格式错误');
 const banMap = new Map(bans.map((b) => [b.sec_uid, b]));
+const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
+if (!keepRaw || !Array.isArray(keepRaw.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
 const pend = readJson('data/review_pending.json') || { pending: [] };
 const pendSet = new Set((pend.pending || []).map((p) => p.sec_uid));
 let preset = [];
@@ -46,7 +51,7 @@ const data = candidates.map(([sec, a]) => {
 const html = buildGallery({
   title: '低作品审阅',
   date: snap.exported_at.slice(0, 10), snapshotAt: snap.exported_at,
-  protectedIds: JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8')).keeps.map(k => k.sec_uid),
+  protectedIds: keepRaw.keeps.map(k => k.sec_uid),
   key: 'review_state_v2', rowKey: 'review_row_cursor',
   data, presetKeep: preset,
   filters: [

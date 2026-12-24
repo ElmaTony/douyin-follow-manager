@@ -15,13 +15,14 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.5.7.0")]
+[assembly: AssemblyVersion("0.5.8.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -33,6 +34,16 @@ namespace FollowDesk {
         public bool Done {get;set;} public bool Held {get;set;} public bool Retryable {get;set;} public bool Pending {get;set;}
         public string MainLabel {get {return Main=="done" ? "已关注" : Main=="already" ? "原已关注" : Label(Main);}}
         public string AltLabel {get {return Alt=="done" ? "已取关" : Label(Alt);}}
+        public string MainTone {get {return Tone(Main);}}
+        public string AltTone {get {return Tone(Alt);}}
+        static string Tone(string s) {
+            switch(s) {
+                case "done": case "already": return "Done";
+                case "skip_restricted": case "skip_protected": case "risk_paused": case "skip_not_following": return "Warn";
+                case "id_check_fail": case "skip_id_fail": case "skip_unknown": case "follow_fail": case "unfollow_fail": return "Error";
+                default: return "Pending";
+            }
+        }
         static string Label(string s) {
             switch(s) {
                 case "skip_restricted": return "受限保留";
@@ -65,11 +76,15 @@ namespace FollowDesk {
         readonly TaskRunner runner, reader, galleryRunner;
         readonly ConcurrentQueue<string> lines = new ConcurrentQueue<string>();
         readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(120) };
+        readonly DispatcherTimer copyResetTimer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(1600) };
         readonly List<Button> localButtons = new List<Button>();
         readonly List<Button> exclusiveButtons = new List<Button>();
         readonly Dictionary<string,string> galleryButtons = new Dictionary<string,string> {{"Review","review"},{"Stale","stale"},{"Suspect","suspect"}};
         Overview data;
         Task activeRefresh;
+        string themeMode = "auto";
+        bool isDarkTheme;
+        string lastStatusText = "就绪";
         bool busy, refreshing, refreshPending, stopping, galleryOpen, galleryStopping, closeRequested, windowClosed;
         internal Desk(string projectRoot) {
             root=projectRoot; runner=new TaskRunner(root); reader=new TaskRunner(root); galleryRunner=new TaskRunner(root);
@@ -83,9 +98,18 @@ namespace FollowDesk {
             Window.MinHeight=Math.Min(Window.MinHeight,workArea.Height);
             Window.Width=Math.Max(Window.MinWidth,Math.Min(Window.Width,workArea.Width-20));
             Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,workArea.Height-22));
-            Window.SourceInitialized+=(s,e)=>TintCaption();
-            ApplyPaperFinish();
+            themeMode=LoadThemeMode();
+            ApplyTheme(false);
             LoadArtwork();
+            Window.SourceInitialized+=(s,e)=>TintCaption();
+            SystemEvents.UserPreferenceChanged+=OnUserPreferenceChanged;
+            Get<Button>("ThemeToggle").Click+=(s,e)=>{
+                bool sysDark=IsSystemDark();
+                string[] order=sysDark ? new[]{"auto","light","dark"} : new[]{"auto","dark","light"};
+                int idx=Array.IndexOf(order,themeMode);
+                themeMode=order[(idx+1)%order.Length];
+                ApplyTheme(true);
+            };
             foreach(var name in new [] {"Home","Ledger","Actions","Log"}) {
                 var nav=Get<RadioButton>("Nav"+name);
                 nav.Checked+=(s,e)=>Page(name);
@@ -120,22 +144,43 @@ namespace FollowDesk {
                 var dialog=new OpenFileDialog {Filter="决定名单与清单 (*.txt;*.tsv;*.csv)|*.txt;*.tsv;*.csv|所有文件 (*.*)|*.*",CheckFileExists=true};
                 if(dialog.ShowDialog(Window)==true) Get<TextBox>("ListFile").Text=dialog.FileName;
             };
-            Get<Button>("Refresh").Click+=async(s,e)=>await Refresh();
+            var listFileBox=Get<TextBox>("ListFile");
+            listFileBox.TextChanged+=(s,e)=>Get<TextBlock>("ListFileHint").Visibility=String.IsNullOrEmpty(listFileBox.Text)?Visibility.Visible:Visibility.Collapsed;
+            listFileBox.PreviewDragOver+=(s,e)=>{
+                if(e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects=DragDropEffects.Copy; e.Handled=true; }
+            };
+            listFileBox.Drop+=(s,e)=>{
+                var files=e.Data.GetData(DataFormats.FileDrop) as string[];
+                if(files!=null && files.Length>0) { listFileBox.Text=files[0]; e.Handled=true; }
+            };
+            Get<Button>("Refresh").Click+=async(s,e)=>await Refresh(true);
             Get<Button>("Stop").Click+=(s,e)=>Stop(false);
             Get<Button>("ShowLog").Click+=(s,e)=>Get<RadioButton>("NavLog").IsChecked=true;
+            copyResetTimer.Tick+=(s,e)=>{
+                copyResetTimer.Stop();
+                Get<Button>("CopyLog").Content="复制记录";
+            };
             Get<Button>("CopyLog").Click+=(s,e)=>{
                 string text=Get<TextBox>("Output").Text;
-                if(String.IsNullOrEmpty(text)) { Status("暂无任务记录可复制"); return; }
-                try { Clipboard.SetText(text); Status("任务记录已复制"); }
-                catch(Exception ex) { Message("复制失败："+ex.Message); }
+                if(String.IsNullOrEmpty(text)) return;
+                try {
+                    Clipboard.SetText(text);
+                    Get<Button>("CopyLog").Content="已复制 ✓";
+                    copyResetTimer.Stop();
+                    copyResetTimer.Start();
+                } catch(Exception ex) { Message("复制失败："+ex.Message); }
             };
             Get<Button>("ClearLog").Click+=(s,e)=>{
                 string _;
                 while(lines.TryDequeue(out _)) { }
                 Get<TextBox>("Output").Clear();
                 Get<TextBlock>("LogEmpty").Visibility=Visibility.Visible;
+                copyResetTimer.Stop();
+                Get<Button>("CopyLog").Content="复制记录";
+                UpdateLogButtons();
             };
             Get<Button>("Report").Click+=(s,e)=>{
+                if(busy || refreshing) return;
                 try { var file=Path.Combine(root,"data","doctor_report.txt");
                     if(!File.Exists(file)) throw new IOException("请先运行项目自检。");
                     lines.Enqueue("—— 最近自检报告 ——");
@@ -144,19 +189,152 @@ namespace FollowDesk {
                 } catch(Exception ex) { Message(ex.Message); }
             };
             Get<TextBox>("Search").TextChanged+=(s,e)=>Filter();
+            Get<Button>("ClearSearch").Click+=(s,e)=>{
+                var box=Get<TextBox>("Search");
+                box.Clear();
+                box.Focus();
+            };
             Get<CheckBox>("PendingOnly").Checked+=(s,e)=>Filter();
             Get<CheckBox>("PendingOnly").Unchecked+=(s,e)=>Filter();
+            var rowsGrid=Get<DataGrid>("Rows");
+            var rowMenu=rowsGrid.ContextMenu;
+            Func<string,int,MenuItem> findMenuItem=(name,index)=>{
+                var found=Window.FindName(name) as MenuItem;
+                if(found!=null) return found;
+                return rowMenu!=null && index<rowMenu.Items.Count ? rowMenu.Items[index] as MenuItem : null;
+            };
+            var copyNick=findMenuItem("CopyRowNick",0);
+            var copyAccount=findMenuItem("CopyRowAccount",1);
+            var copySummary=findMenuItem("CopyRowSummary",2);
+            if(rowMenu!=null) {
+                rowMenu.Opened+=(s,e)=>{
+                    bool hasRow=rowsGrid.SelectedItem is LedgerRow;
+                    if(copyNick!=null) copyNick.IsEnabled=hasRow;
+                    if(copyAccount!=null) copyAccount.IsEnabled=hasRow;
+                    if(copySummary!=null) copySummary.IsEnabled=hasRow;
+                };
+            }
+            if(copyNick!=null) copyNick.Click+=(s,e)=>CopySelectedRow(r=>r.Name??"");
+            if(copyAccount!=null) copyAccount.Click+=(s,e)=>CopySelectedRow(r=>r.Account??"");
+            if(copySummary!=null) copySummary.Click+=(s,e)=>CopySelectedRow(r=>String.Format(CultureInfo.InvariantCulture,"#{0} {1} ({2}) 大号:{3} 小号:{4}{5}",r.Id,r.Name??"",r.Account??"",r.MainLabel,r.AltLabel,String.IsNullOrEmpty(r.Note)?"":" | "+r.Note));
+            UpdateLogButtons();
             timer.Tick+=(s,e)=>Flush();
-            Window.Loaded+=async(s,e)=>{timer.Start(); await Refresh();};
+            Window.Loaded+=async(s,e)=>{timer.Start(); await Refresh(false);};
             Window.Closing+=(s,e)=>{ if(busy || galleryOpen) { e.Cancel=true; Stop(true,e); } };
-            Window.Closed+=(s,e)=>{windowClosed=true; timer.Stop(); reader.Dispose(); runner.Dispose(); galleryRunner.Dispose();};
+            Window.Closed+=(s,e)=>{windowClosed=true; timer.Stop(); copyResetTimer.Stop(); SystemEvents.UserPreferenceChanged-=OnUserPreferenceChanged; reader.Dispose(); runner.Dispose(); galleryRunner.Dispose();};
+        }
+        void CopySelectedRow(Func<LedgerRow,string> selector) {
+            var row=Get<DataGrid>("Rows").SelectedItem as LedgerRow;
+            if(row==null) return;
+            string value=selector(row);
+            if(String.IsNullOrEmpty(value)) return;
+            try { Clipboard.SetText(value); } catch(Exception ex) { Message("复制失败："+ex.Message); }
+        }
+        void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) {
+            if(themeMode!="auto" || windowClosed) return;
+            if(e.Category==UserPreferenceCategory.General || e.Category==UserPreferenceCategory.Color || e.Category==UserPreferenceCategory.VisualStyle) {
+                Window.Dispatcher.BeginInvoke(new Action(()=>{ if(!windowClosed && themeMode=="auto") ApplyTheme(false); }));
+            }
+        }
+        static bool IsSystemDark() {
+            try {
+                object val=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1);
+                if(val is int) return (int)val==0;
+                return false;
+            } catch { return false; }
+        }
+        string UiPrefsPath() { return Path.Combine(root,"data","ui_prefs.json"); }
+        string LoadThemeMode() {
+            try {
+                string file=UiPrefsPath();
+                if(!File.Exists(file)) return "auto";
+                var obj=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));
+                if(obj!=null && obj.ContainsKey("theme")) {
+                    string val=Convert.ToString(obj["theme"],CultureInfo.InvariantCulture);
+                    if(val=="light" || val=="dark" || val=="auto") return val;
+                }
+            } catch { }
+            return "auto";
+        }
+        void SaveThemeMode(string mode) {
+            try {
+                string file=UiPrefsPath();
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                string tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+                try {
+                    string json=new JavaScriptSerializer().Serialize(new Dictionary<string,string>{{"theme",mode}});
+                    File.WriteAllText(tmp,json,new UTF8Encoding(false));
+                    if(File.Exists(file)) File.Replace(tmp,file,null);
+                    else File.Move(tmp,file);
+                } finally {
+                    if(File.Exists(tmp)) File.Delete(tmp);
+                }
+            } catch { }
+        }
+        void SetBrush(string key,string hex) {
+            var color=(Color)ColorConverter.ConvertFromString(hex);
+            var brush=new SolidColorBrush(color);
+            brush.Freeze();
+            Window.Resources[key]=brush;
+        }
+        void ApplyTheme(bool save) {
+            isDarkTheme=themeMode=="dark" || (themeMode=="auto" && IsSystemDark());
+            if(isDarkTheme) {
+                SetBrush("Paper","#1E1A16"); SetBrush("Sheet","#27221E"); SetBrush("HeaderPaper","#221D19"); SetBrush("Field","#1A1613");
+                SetBrush("SoftFill","#342D27"); SetBrush("HoverSheet","#382E26"); SetBrush("Ink","#F3EADF"); SetBrush("MutedInk","#C8BAAB");
+                SetBrush("HeaderInk","#E3D4C3"); SetBrush("Edge","#4A3E34"); SetBrush("Rule","#3B3129"); SetBrush("AltRow","#2C2621");
+                SetBrush("ButtonEdge","#5A4C40"); SetBrush("Accent","#E8A489"); SetBrush("AccentHover","#F2B9A1"); SetBrush("OnAccent","#2C150E");
+                SetBrush("ClayWash","#432F26"); SetBrush("SoftAccent","#C98B6F"); SetBrush("HeroInk","#FFF8EA"); SetBrush("HeroQuiet","#F2DFC9");
+                SetBrush("HeroComplete","#FFE4A8"); SetBrush("HeroHeld","#F3A85E"); SetBrush("HeroPending","#C9967D"); SetBrush("HeroTrack","#7E503D");
+                SetBrush("SageWash","#2D392A"); SetBrush("SageInk","#B9CFA8"); SetBrush("Caution","#E8BA72"); SetBrush("CautionWash","#3B301F");
+                SetBrush("Danger","#F09B82"); SetBrush("DangerWash","#452820"); SetBrush("DangerEdge","#844B3B"); SetBrush("ArtVeil","#24180F0A");
+                SetBrush("LogRim","#151210"); SetBrush("LogField","#1C1815"); SetBrush("LogInk","#F3EADF"); SetBrush("LogMuted","#AEA08F");
+                SetBrush("LogAccent","#E8A489"); SetBrush("LogToolHover","#2C2621"); SetBrush("SelectionInk","#FFF5E8"); SetBrush("SelectionFill","#4B3529");
+                SetBrush("ScrollTrack","#1B1714"); SetBrush("ScrollThumb","#55483D"); SetBrush("ScrollThumbHover","#6F5F51");
+                var clay=new LinearGradientBrush{StartPoint=new Point(0,0.9),EndPoint=new Point(1,0.1)};
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#5A2B20"),0));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#773726"),0.52));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#84412D"),1));
+                clay.Freeze(); Window.Resources["FiredClay"]=clay;
+            } else {
+                SetBrush("Paper","#F4F0E7"); SetBrush("Sheet","#FFFCF5"); SetBrush("HeaderPaper","#FCF9F1"); SetBrush("Field","#FFFEF9");
+                SetBrush("SoftFill","#F1EBDF"); SetBrush("HoverSheet","#FCF3E7"); SetBrush("Ink","#302A25"); SetBrush("MutedInk","#685C50");
+                SetBrush("HeaderInk","#55473E"); SetBrush("Edge","#DCD2C2"); SetBrush("Rule","#E9E1D5"); SetBrush("AltRow","#F8F4EC");
+                SetBrush("ButtonEdge","#C9BBAB"); SetBrush("Accent","#9D422E"); SetBrush("AccentHover","#863625"); SetBrush("OnAccent","#FFF8E9");
+                SetBrush("ClayWash","#F3E2D6"); SetBrush("SoftAccent","#B77558"); SetBrush("HeroInk","#FFFAED"); SetBrush("HeroQuiet","#FBECDC");
+                SetBrush("HeroComplete","#FFF2CB"); SetBrush("HeroHeld","#F7B26E"); SetBrush("HeroPending","#C0947E"); SetBrush("HeroTrack","#AF765E");
+                SetBrush("SageWash","#E8EBE0"); SetBrush("SageInk","#4F6248"); SetBrush("Caution","#86541E"); SetBrush("CautionWash","#F7ECDA");
+                SetBrush("Danger","#903826"); SetBrush("DangerWash","#F8E9E1"); SetBrush("DangerEdge","#D8AA99"); SetBrush("ArtVeil","#14C49C70");
+                SetBrush("LogRim","#3B322C"); SetBrush("LogField","#27231F"); SetBrush("LogInk","#F4EBDB"); SetBrush("LogMuted","#C3B6A3");
+                SetBrush("LogAccent","#E9AE8D"); SetBrush("LogToolHover","#362F29"); SetBrush("SelectionInk","#352A22"); SetBrush("SelectionFill","#EBD6C5");
+                SetBrush("ScrollTrack","#EFE8DC"); SetBrush("ScrollThumb","#CFC2B0"); SetBrush("ScrollThumbHover","#B5A48E");
+                var clay=new LinearGradientBrush{StartPoint=new Point(0,0.9),EndPoint=new Point(1,0.1)};
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#783A2B"),0));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#994630"),0.52));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#A7543B"),1));
+                clay.Freeze(); Window.Resources["FiredClay"]=clay;
+            }
+            string label=themeMode=="light"?"浅色宣纸":themeMode=="dark"?"深色松烟":"跟随系统";
+            string iconPath=themeMode=="light"?"M7,3.5 A3.5,3.5 0 1 0 7,10.5 A3.5,3.5 0 1 0 7,3.5 Z M7,1 V2.2 M7,11.8 V13 M1,7 H2.2 M11.8,7 H13 M2.7,2.7 L3.6,3.6 M10.4,10.4 L11.3,11.3 M11.3,2.7 L10.4,3.6 M3.6,10.4 L2.7,11.3"
+                :themeMode=="dark"?"M10.8,9.2 A5,5 0 1 1 5.5,2 A4,4 0 0 0 10.8,9.2 Z"
+                :"M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 Z M7,1 V13";
+            Get<TextBlock>("ThemeLabel").Text=label;
+            Get<System.Windows.Shapes.Path>("ThemeIcon").Data=Geometry.Parse(iconPath);
+            Get<Button>("ThemeToggle").ToolTip="当前主题："+label+"（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）";
+            if(save) SaveThemeMode(themeMode);
+            if(new System.Windows.Interop.WindowInteropHelper(Window).Handle!=IntPtr.Zero) TintCaption();
+            ApplyPaperFinish();
+            Status(lastStatusText);
         }
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
         void TintCaption() {
             if(SystemParameters.HighContrast) return;
             var hwnd=new System.Windows.Interop.WindowInteropHelper(Window).Handle;
-            // Windows 11 recognizes caption and text colors; older Windows retains its system frame.
+            if(hwnd==IntPtr.Zero) return;
+            // Windows 11 recognizes immersive dark mode, caption and text colors; older Windows retains its system frame.
+            int dark=isDarkTheme?1:0;
+            DwmSetWindowAttribute(hwnd,20,ref dark,sizeof(int));
             SetFrameColor(hwnd,35,"HeaderPaper");
             SetFrameColor(hwnd,36,"Ink");
         }
@@ -166,14 +344,20 @@ namespace FollowDesk {
             DwmSetWindowAttribute(hwnd,attribute,ref color,sizeof(int));
         }
         void ApplyPaperFinish() {
+            if(SystemParameters.HighContrast) {
+                Get<Grid>("PaperPage").Background=(Brush)Window.FindResource("Paper");
+                Get<Border>("ProgressCard").Background=(Brush)Window.FindResource("FiredClay");
+                return;
+            }
             // One small, deterministic grain tile supplies the paper and printed ink at every DPI.
             const int size=160;
             var alpha=new byte[size*size*4];
             var random=new Random(2719);
+            int maxAlpha=isDarkTheme?7:9;
             for(int p=0;p<alpha.Length;p+=4) {
                 byte tone=random.Next(2)==0?(byte)0:(byte)255;
                 alpha[p]=tone; alpha[p+1]=tone; alpha[p+2]=tone;
-                alpha[p+3]=(byte)random.Next(1,9);
+                alpha[p+3]=(byte)random.Next(1,maxAlpha);
             }
             var bitmap=BitmapSource.Create(size,size,96,96,PixelFormats.Bgra32,null,alpha,size*4);
             bitmap.Freeze();
@@ -194,7 +378,7 @@ namespace FollowDesk {
             using(var drawing=print.Open()) {
                 drawing.DrawRectangle((Brush)Window.FindResource("FiredClay"),null,panel);
                 drawing.DrawRectangle(grain,null,panel);
-                var lineBrush=new SolidColorBrush(Color.FromArgb(33,255,233,199));
+                var lineBrush=new SolidColorBrush(isDarkTheme?Color.FromArgb(26,255,222,184):Color.FromArgb(33,255,233,199));
                 lineBrush.Freeze();
                 var fineLine=new Pen(lineBrush,0.75);
                 fineLine.Freeze();
@@ -254,6 +438,7 @@ namespace FollowDesk {
         T Get<T>(string name) where T:FrameworkElement { return (T)Window.FindName(name); }
         void Page(string name) {
             foreach(var p in new[]{"Home","Ledger","Actions","Log"}) Get<FrameworkElement>(p).Visibility=p==name?Visibility.Visible:Visibility.Collapsed;
+            Get<Button>("ShowLog").Visibility=name=="Log"?Visibility.Collapsed:Visibility.Visible;
         }
         void LocalButton(string name,Func<Task> action) {
             var button=Get<Button>(name); localButtons.Add(button);
@@ -268,31 +453,61 @@ namespace FollowDesk {
         }
         void Message(string message) { MessageBox.Show(Window,message,Window.Title,MessageBoxButton.OK,MessageBoxImage.Information); }
         void Status(string text) {
+            lastStatusText=text;
             Get<TextBlock>("Status").Text=text;
             string brush=text.Contains("失败")?"Danger":
                 text.Contains("提醒") || text.Contains("中止") || text.Contains("取消")?"Caution":
                 (busy || galleryOpen) && !text.EndsWith("已完成")?"Accent":"SageInk";
             Get<System.Windows.Shapes.Ellipse>("StatusDot").Fill=(Brush)Window.FindResource(brush);
         }
+        void UpdateLogButtons() {
+            bool hasText=Get<TextBox>("Output").Text.Length>0;
+            var copy=Get<Button>("CopyLog");
+            var clear=Get<Button>("ClearLog");
+            copy.IsEnabled=hasText;
+            clear.IsEnabled=hasText;
+            copy.ToolTip=hasText?"复制当前执行输出到剪贴板":"暂无任务记录可复制";
+            clear.ToolTip=hasText?"清空当前窗口显示的任务记录":"暂无任务记录可清空";
+        }
         void Controls() {
             bool canLocal=!busy && !refreshing;
             bool canExclusive=canLocal && !galleryOpen;
+            string galleryLockTip="审阅画廊打开期间暂不可执行此操作，请先关闭浏览器";
+            string busyTip="当前有任务正在运行，请稍候";
             foreach(var b in localButtons) b.IsEnabled=canLocal;
             foreach(var b in exclusiveButtons) b.IsEnabled=canExclusive;
             var compare=Get<Button>("Compare");
             compare.IsEnabled=canLocal && data!=null && data.canCompare;
-            compare.ToolTip=data!=null && data.canCompare ? "对比并保存本轮变化清单" : "完成两次在线更新后可以对比变化";
+            compare.ToolTip=!canLocal ? busyTip : data!=null && data.canCompare ? "对比并保存本轮变化清单" : "完成两次在线更新后可以对比变化";
             var rebuild=Get<Button>("Rebuild");
             rebuild.IsEnabled=canExclusive && data!=null && data.snapshot!=null;
-            rebuild.ToolTip=data!=null && data.snapshot!=null ? "用已采集的本地数据重建画廊" : "先在线更新一次，生成关注快照";
-            Get<Button>("ResetHeld").IsEnabled=canLocal && data!=null && data.ledger!=null && data.ledger.Any(r=>r.Retryable);
+            rebuild.ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : data!=null && data.snapshot!=null ? "用已采集的本地数据重建画廊" : "先在线更新一次，生成关注快照";
+            Get<Button>("Online").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "使用大号在线采集关注快照、核验状态并更新三个画廊";
+            bool hasRetryable=data!=null && data.ledger!=null && data.ledger.Any(r=>r.Retryable);
+            var resetHeld=Get<Button>("ResetHeld");
+            resetHeld.IsEnabled=canLocal && hasRetryable;
+            resetHeld.ToolTip=!canLocal ? busyTip : hasRetryable ? "将身份待核对、复查失败或待人工复核的记录重新放回待处理队列" : "当前没有可重置的异常挂起记录";
             bool hasAlerts=data!=null && data.refollowAlerts>0;
             var accept=Get<Button>("AcceptRefollow");
             accept.Visibility=hasAlerts ? Visibility.Visible : Visibility.Collapsed;
+            accept.Content=hasAlerts ? "确认重关并移出登记（"+data.refollowAlerts+"）…" : "确认重关并移出登记…";
             accept.IsEnabled=canExclusive && hasAlerts;
-            accept.ToolTip=galleryOpen ? "审阅画廊打开期间暂不可修改取关登记表，请先关闭浏览器" : "确认当前重关账号并将其从取关登记表移出";
+            accept.ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "确认当前重关账号并将其从取关登记表移出";
             var importKeep=Get<Button>("ImportKeep");
-            importKeep.ToolTip=galleryOpen ? "审阅画廊打开期间暂不可修改保留名单，请先关闭浏览器" : "将名单中标为「保留」的账号加入永久保留名单";
+            importKeep.ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "将名单中标为「保留」的账号加入永久保留名单";
+            Get<Button>("Dry").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "打开大号浏览器只读核对名单中的当前关注状态";
+            Get<Button>("Execute").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "对核对通过的账号实际执行大号取关";
+            Get<Button>("Transfer").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "执行双账号增量迁移（先确认大号关注，再小号取关）";
+            Get<Button>("BindMain").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "打开大号浏览器登录、核实登录态或首次绑定大号";
+            Get<Button>("BindAlt").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "打开小号浏览器登录、核实登录态或首次绑定小号";
+            Get<Button>("Registry").ToolTip=galleryOpen ? galleryLockTip : !canLocal ? busyTip : "拉取大号最新关注列表，更新取关登记表与重关提醒";
+            Get<Button>("Preview").ToolTip=canLocal ? "离线解析名单并预览待处理条目" : busyTip;
+            Get<Button>("Check").ToolTip=canLocal ? "检查环境、账号绑定、核心数据完整性与画廊产物" : busyTip;
+            Get<Button>("ViewKeep").ToolTip=canLocal ? "在任务记录中列出全部永久保留账号" : busyTip;
+            bool hasReport=File.Exists(Path.Combine(root,"data","doctor_report.txt"));
+            var reportBtn=Get<Button>("Report");
+            reportBtn.IsEnabled=canLocal && hasReport;
+            reportBtn.ToolTip=!canLocal ? "任务运行期间暂不可插入历史自检报告" : hasReport ? "在任务记录中查看最近一次自检报告" : "请先运行项目自检";
             foreach(var name in galleryButtons.Keys) {
                 int? count=null;
                 if(data!=null && data.galleries!=null) data.galleries.TryGetValue(galleryButtons[name],out count);
@@ -300,12 +515,14 @@ namespace FollowDesk {
                 btn.IsEnabled=canExclusive && count.HasValue;
                 btn.ToolTip=!count.HasValue ? "请先在线更新或从快照重建画廊"
                     : galleryOpen ? "审阅画廊已打开，关闭浏览器后可再次打开"
-                    : (busy || refreshing) ? "当前有任务正在运行，请稍候"
+                    : (busy || refreshing) ? busyTip
                     : "在审阅浏览器中打开此画廊";
             }
             Get<Button>("Stop").IsEnabled=!stopping && !galleryStopping && (busy || galleryOpen);
             Get<Button>("Stop").Visibility=(busy || galleryOpen)?Visibility.Visible:Visibility.Collapsed;
             Get<Button>("Refresh").IsEnabled=canLocal;
+            Get<Button>("Refresh").ToolTip=canLocal ? "重新读取本地台账和快照" : busyTip;
+            UpdateLogButtons();
         }
         void Stop(bool close, CancelEventArgs closingArgs = null) {
             bool stopTask=busy && !stopping;
@@ -502,32 +719,42 @@ namespace FollowDesk {
             box.AppendText(chunk.ToString());
             if(stickToBottom) box.ScrollToEnd();
             Get<TextBlock>("LogEmpty").Visibility=Visibility.Collapsed;
+            UpdateLogButtons();
         }
-        async Task Refresh() {
+        async Task Refresh(bool manual = false) {
             if(busy || windowClosed) return;
             if(activeRefresh!=null) { refreshPending=true; await activeRefresh; return; }
-            activeRefresh=RefreshLoop();
+            activeRefresh=RefreshLoop(manual);
             try { await activeRefresh; } finally { activeRefresh=null; }
         }
-        async Task RefreshLoop() {
+        async Task RefreshLoop(bool manual) {
             if(busy || windowClosed) return;
+            bool userTriggered=manual;
             do {
                 refreshPending=false;
                 refreshing=true; Controls();
                 try {
-                    var json=new StringBuilder(); var errors=new StringBuilder();
-                    int code=await reader.Run(new[]{"desktop/status.mjs"},s=>json.AppendLine(s),s=>errors.AppendLine(s));
-                    if(code!=0) throw new IOException(errors.ToString().Trim());
-                    data=new JavaScriptSerializer {MaxJsonLength=16000000}.Deserialize<Overview>(json.ToString());
+                    var jsonLines=new ConcurrentQueue<string>(); var errorLines=new ConcurrentQueue<string>();
+                    int code=await reader.Run(new[]{"desktop/status.mjs"},s=>jsonLines.Enqueue(s),s=>errorLines.Enqueue(s));
+                    string errText=String.Join(Environment.NewLine,errorLines.ToArray()).Trim();
+                    if(code!=0) throw new IOException(errText);
+                    string jsonText=String.Join(Environment.NewLine,jsonLines.ToArray());
+                    data=new JavaScriptSerializer {MaxJsonLength=16000000}.Deserialize<Overview>(jsonText);
                     if(data==null) throw new IOException("本地数据没有返回结果。");
                     ShowData();
+                    if(!busy && (userTriggered || lastStatusText.StartsWith("刷新本地数据",StringComparison.Ordinal))) {
+                        Status(galleryOpen ? "打开审阅画廊 · 正在运行" : "就绪");
+                    }
                 } catch(Exception ex) {
                     data=null; ShowData();
-                    Get<TextBlock>("Warnings").Text="本地数据读取失败："+ex.Message;
+                    var warn=Get<TextBlock>("Warnings");
+                    warn.Text="本地数据读取失败："+ex.Message;
+                    warn.Visibility=Visibility.Visible;
                     lines.Enqueue("[WARN] 本地数据读取失败："+ex.Message);
                     Flush();
                     Status("刷新本地数据 · 失败");
                 } finally {refreshing=false; Controls();}
+                userTriggered=false;
             } while(refreshPending && !busy && !closeRequested && !windowClosed);
         }
         void ShowData() {
@@ -547,7 +774,9 @@ namespace FollowDesk {
                 if(DateTimeOffset.Now-when>TimeSpan.FromHours(72)) notices.Add("关注快照超过 72 小时，画廊展示采集时的状态。");
             }
             if(data!=null && data.warnings!=null) notices.AddRange(data.warnings);
-            Get<TextBlock>("Warnings").Text=String.Join("\n",notices);
+            var warnEl=Get<TextBlock>("Warnings");
+            warnEl.Text=String.Join("\n",notices);
+            warnEl.Visibility=notices.Count>0?Visibility.Visible:Visibility.Collapsed;
             Get<TextBlock>("CheckResult").Text=(data==null?"—":data.report??"—");
             foreach(var item in galleryButtons) {
                 int? count=null;
@@ -557,8 +786,15 @@ namespace FollowDesk {
             Filter();
         }
         void Filter() {
+            var grid=Get<DataGrid>("Rows");
+            var sortedCol=grid.Columns.FirstOrDefault(c=>c.SortDirection.HasValue);
+            string sortMember=sortedCol!=null?sortedCol.SortMemberPath:null;
+            ListSortDirection? sortDir=sortedCol!=null?sortedCol.SortDirection:null;
             var all=data==null || data.ledger==null?new LedgerRow[0]:data.ledger;
-            var q=Get<TextBox>("Search").Text.Trim();
+            string rawSearch=Get<TextBox>("Search").Text;
+            var q=rawSearch.Trim();
+            Get<TextBlock>("SearchHint").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Visible:Visibility.Collapsed;
+            Get<Button>("ClearSearch").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Collapsed:Visibility.Visible;
             var rows=all.Where(r=>(Get<CheckBox>("PendingOnly").IsChecked!=true || r.Pending) &&
                 (r.Id.ToString(CultureInfo.InvariantCulture).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.Name??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
@@ -566,7 +802,16 @@ namespace FollowDesk {
                  (r.MainLabel??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.AltLabel??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0 ||
                  (r.Note??"").IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)).ToList();
-            Get<DataGrid>("Rows").ItemsSource=rows;
+            grid.ItemsSource=rows;
+            if(!String.IsNullOrEmpty(sortMember) && sortDir.HasValue) {
+                var view=CollectionViewSource.GetDefaultView(rows);
+                if(view!=null) {
+                    view.SortDescriptions.Clear();
+                    view.SortDescriptions.Add(new SortDescription(sortMember,sortDir.Value));
+                    view.Refresh();
+                }
+                if(sortedCol!=null) sortedCol.SortDirection=sortDir.Value;
+            }
             Get<TextBlock>("MatchCount").Text=rows.Count+" / "+all.Length;
             var empty=Get<TextBlock>("LedgerEmpty");
             if(rows.Count==0) {

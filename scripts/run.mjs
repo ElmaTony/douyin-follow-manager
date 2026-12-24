@@ -201,6 +201,7 @@ switch (cmd) {
       process.exit(1);
     }
     const removed = acceptRefollows({ dataDir: path.join(ROOT, 'data'), ids: all ? null : ids });
+    if (removed > 0) syncExistingGalleries(path.join(ROOT, 'data'));
     console.log(`已确认重新关注并从取关登记表移出 ${removed} 位博主。`);
     break;
   }

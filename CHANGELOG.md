@@ -1,5 +1,29 @@
 # 更新记录 / Changelog
 
+## [v0.5.8](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.8) · 2026-12-24
+
+### 全页面交互缺陷修复、双主题升级与后端健壮性加固
+
+- **双主题显示全面升级（桌面端 & 审阅画廊）**：
+  - WPF 桌面工作台新增「跟随系统 / 浅色宣纸 / 深色松烟」三态主题切换并持久化至 `data/ui_prefs.json`；全界面改用 `DynamicResource` 画刷，重构自定义圆角滚动条、状态徽章语义配色（完成/待处理/警告/异常）、悬停与禁用态、画廊卡片箭头高亮、Windows 11 深色沉浸式标题栏（DWM）以及自适应深浅宣纸纹与进度卡底纹，并响应系统主题实时切换。
+  - 审阅画廊新增防闪烁首屏主题脚本与顶栏三态主题药丸按钮（跨标签页实时同步、窄屏自适应图标），细化语义徽章配色、卡片选中与悬停层次、灯箱保留/取关按钮与状态胶囊以及待取关弹窗结果语义着色与细滚动条样式。
+- **全页面交互 BUG 修复**：
+  - 审阅画廊：校验旧标记与撤销历史 JSON 结构防止损坏存储崩溃；增加同账号异步标记并发防抖；修复解除冲突、移回未审、灯箱连续标定/暂跳/撤销以及队列视图切换时的焦点丢失；修复灯箱 `#lbView` 因 `overflow: hidden` 在切图双击/缩放时产生隐藏横向滚动偏移的问题；修复 `lbFitTimer` 延迟缩放竞态与窗口缩放时平移边界重算；前置 `replayBatch` 并在单人定位跳转/返回时复位；空导出拦截避免写入空剪贴板或下载空文件；`gallery-profiles` / `gallery-queue` 过滤非 `localStorage` 事件并在提交期间锁住预览更新；`profile-tab` 关闭导航错误页；`gallery-unfollow` 为登记表回执增加签名缓存降低轮询开销。
+  - WPF 桌面端：修复台账筛选与刷新时丢失列排序方向的问题；新增搜索框占位提示与一键清除按钮、名单输入框拖放支持及台账右键复制菜单（按选中行动态启用）；进入「任务记录」时隐藏底栏「查看记录」并按输出内容动态启用「复制记录」/「清空」，复制成功后按钮短暂反馈不覆盖运行状态；自动刷新保留已完成任务状态提示，改用线程安全队列收集输出并补齐全部操作按钮的启用/禁用态动态提示；「确认重关并移出登记」动态显示告警人数；`status.mjs` 修复带/不带毫秒 ISO 时间戳的采集进度去重判断。
+- **后端脚本健壮性与状态联动加固**：
+  - `run.mjs` 在 `accept-refollow` 移出记录后同步重建已有画廊；`transfer.mjs` 清理重复的 `--unfollow-only` 与 `alt侧未关注(异常)` 备注、消除 5 次失败尾冒号，并校验登记表与保留名单结构；`build_suspects_latest`、`gen_review_gallery`、`gen_stale_gallery`、`gen_suspect_gallery` 与 `batch_unfollow` 统一补齐核心 JSON 类型校验。
+
+### English
+
+- **Upgraded dual-theme experience (Desktop & Review Galleries)**:
+  - Add three-mode theme switching (**跟随系统 / 浅色宣纸 / 深色松烟**) persisted to `data/ui_prefs.json` in the WPF dashboard; migrate colors to `DynamicResource`, add themed rounded scrollbars, semantic ledger status badges, refined hover/disabled states, gallery card arrow highlights, Windows 11 immersive dark/light DWM caption bars, adaptive paper/card grain textures, and live OS theme-change tracking.
+  - Add a flash-free theme bootstrap script and top-bar theme toggle button to all three galleries with cross-tab `localStorage` sync and icon-only compact mode on narrow viewports; polish semantic badges, card elevation and active borders, lightbox keep/unfollow buttons and status pills, queue result semantics and thin themed scrollbars.
+- **Cross-page interaction bug fixes**:
+  - Review galleries: validate legacy mark and undo history JSON to prevent crashes on corrupt storage; guard per-author async decision concurrency; fix focus restoration when resolving conflicts, resetting marks, stepping/skipping/undoing in the lightbox and switching queue modes; switch lightbox `#lbView`/`.slide` to `overflow: clip` and reset scroll offsets to prevent hidden horizontal scroll shift when switching and zooming slides; manage lightbox fit timers cleanly and recalculate zoom pan bounds on window resize; hoist `replayBatch` and reset it on account-link navigation/return; guard empty clipboard/download exports; filter `storage` events by `localStorage` and pause preview refreshes while submitting; clean up failed `chrome-error://` tabs in `profile-tab`; cache `unfollow_registry.json` receipts by file signature in `gallery-unfollow`.
+  - WPF desktop: preserve DataGrid column sort order across filtering and refreshes; add search placeholder text with a clear button, drag-and-drop list input and a row context menu (enabled dynamically when a row is selected); hide **查看记录** on the log page, toggle **复制记录** / **清空** based on output presence with brief in-button copy feedback; preserve completed task status messages on background refreshes, collect reader output via thread-safe queues and complete dynamic tooltips for all controls; show live re-follow alert counts on **确认重关并移出登记**; compare parsed timestamps when deduplicating `.snapshot-progress.json` in `status.mjs`.
+- **Backend robustness & sync hardening**:
+  - Rebuild existing galleries after `accept-refollow` removes entries in `run.mjs`; deduplicate repeated `--unfollow-only` and `alt侧未关注(异常)` notes, drop trailing empty colons on 5-retry failures and validate registry/keep-list shapes in `transfer.mjs`; enforce strict JSON shape checks across `build_suspects_latest`, gallery generators and `batch_unfollow`.
+
 ## [v0.5.7](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.7) · 2026-12-18
 
 ### 全页面交互链路修复与体验完善

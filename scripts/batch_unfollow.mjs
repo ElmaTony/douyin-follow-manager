@@ -35,6 +35,7 @@ let rawState = null;
 if (EXECUTE && fs.existsSync(STATE)) {
   try {
     rawState = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+    if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) throw new Error('invalid');
   } catch {
     throw new Error('断点状态文件格式损坏，请检查或清理后重试：' + STATE);
   }

@@ -6,10 +6,13 @@ import { readJson, writeTextAtomic } from './core.mjs';
 import { buildGallery } from './gallery.mjs';
 
 const all = readJson('data/suspects_latest.json');
-if (!all) { console.error('缺少 suspects_latest.json, 先跑 build_suspects_latest.mjs'); process.exit(1); }
+if (!Array.isArray(all)) { console.error('缺少或损坏 suspects_latest.json, 先跑 build_suspects_latest.mjs'); process.exit(1); }
 const snap = readJson('data/snapshot_latest.json');
 const snapAccounts = snap?.accounts && typeof snap.accounts === 'object' && !Array.isArray(snap.accounts) ? snap.accounts : null;
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
+if (!Array.isArray(bans)) throw new Error('处罚核验文件 ban_latest.json 格式错误');
+const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
+if (!keepRaw || !Array.isArray(keepRaw.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
 const banned = new Set(bans.filter((b) => b.status === 'banned').map((b) => b.sec_uid));
 let pend = new Set();
 try { pend = new Set((JSON.parse(fs.readFileSync('data/review_pending.json', 'utf8')).pending || []).map((p) => p.sec_uid)); } catch {}
@@ -44,7 +47,7 @@ const snapshotAt = readJson('data/snapshot_latest.json')?.exported_at || '';
 const html = buildGallery({
   title: '改名与内容变更审阅',
   date: snapshotAt.slice(0, 10), snapshotAt,
-  protectedIds: JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8')).keeps.map(k => k.sec_uid),
+  protectedIds: keepRaw.keeps.map(k => k.sec_uid),
   key: 'suspect_state_v1', rowKey: 'suspect_row_cursor',
   data,
   filters: [

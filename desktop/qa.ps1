@@ -106,15 +106,39 @@ try {
     if ($registryData.refollow_alerts -and $registryData.refollow_alerts.Count -gt 0) {
         Assert-Ui ($window.FindName('Warnings').Text.Contains('重新出现在大号关注中')) 'Refollow alert warning is missing on dashboard'
         Assert-Ui ($window.FindName('AcceptRefollow').Visibility -eq 'Visible' -and $window.FindName('AcceptRefollow').IsEnabled) 'AcceptRefollow button should be visible and enabled when refollow alerts exist'
+        Assert-Ui ([string]$window.FindName('AcceptRefollow').Content -match ('（' + $registryData.refollow_alerts.Count + '）')) 'AcceptRefollow label should show alert count'
     }
+    # 验证台账行语义色调与三态主题切换持久化。
+    $sampleRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'done' } | Select-Object -First 1
+    if ($null -ne $sampleRow) { Assert-Ui ($sampleRow.MainTone -eq 'Done') 'LedgerRow done tone should be Done' }
+    $restRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'skip_restricted' } | Select-Object -First 1
+    if ($null -ne $restRow) { Assert-Ui ($restRow.MainTone -eq 'Warn') 'LedgerRow skip_restricted tone should be Warn' }
+    $failRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'id_check_fail' } | Select-Object -First 1
+    if ($null -ne $failRow) { Assert-Ui ($failRow.MainTone -eq 'Error') 'LedgerRow id_check_fail tone should be Error' }
+    $paperInitial = $window.Resources['Paper'].Color.ToString()
+    Click-Button 'ThemeToggle'
+    $paperAfter1 = $window.Resources['Paper'].Color.ToString()
+    Assert-Ui ($paperAfter1 -ne $paperInitial) 'First ThemeToggle click should visibly switch Paper color'
+    if ($useFixture) {
+        $prefText = Get-Content -LiteralPath (Join-Path $root 'data/ui_prefs.json') -Raw -Encoding UTF8
+        Assert-Ui ($prefText -match '"theme":"(dark|light)"') 'Theme preference should persist to data/ui_prefs.json'
+    }
+    Click-Button 'ThemeToggle'
+    $paperAfter2 = $window.Resources['Paper'].Color.ToString()
+    Assert-Ui ($paperAfter2 -ne $paperAfter1) 'Second ThemeToggle click should switch to opposite theme'
+    Click-Button 'ThemeToggle'
+    Assert-Ui ($window.FindName('ThemeLabel').Text -eq '跟随系统') 'Third ThemeToggle click should cycle back to auto'
     $screen = Join-Path $testDir 'overview.png'
     Save-Window $screen
     $window.FindName('NavLedger').IsChecked = $true
     Save-Window (Join-Path $testDir 'ledger.png')
     $window.FindName('Search').Text = '__no_match__'
+    Assert-Ui ($window.FindName('ClearSearch').Visibility -eq 'Visible') 'ClearSearch should show when Search has text'
     Assert-Ui ($window.FindName('Rows').Items.Count -eq 0) 'Ledger search failed'
     Assert-Ui ($window.FindName('LedgerEmpty').Visibility -eq 'Visible') 'LedgerEmpty should be visible when search matches nothing'
-    $window.FindName('Search').Clear()
+    Click-Button 'ClearSearch'
+    Assert-Ui ($window.FindName('Search').Text -eq '') 'ClearSearch should clear search box'
+    Assert-Ui ($window.FindName('ClearSearch').Visibility -eq 'Collapsed') 'ClearSearch should collapse when cleared'
     Assert-Ui ($window.FindName('LedgerEmpty').Visibility -eq 'Collapsed') 'LedgerEmpty should collapse when rows are shown'
     $window.FindName('PendingOnly').IsChecked = $true
     $pending = @($expected | Where-Object {
@@ -185,10 +209,14 @@ try {
     Assert-Ui ($exclusiveList.Contains($window.FindName('AcceptRefollow'))) 'AcceptRefollow must be in exclusiveButtons'
     Click-Button 'ViewKeep'
     Wait-Ui { $window.FindName('Status').Text -eq '查看永久保留名单 · 已完成' -and $window.FindName('Refresh').IsEnabled }
+    Assert-Ui ($window.FindName('ShowLog').Visibility -eq 'Collapsed') 'ShowLog should be hidden on Log page'
+    Assert-Ui ($window.FindName('CopyLog').IsEnabled -and $window.FindName('ClearLog').IsEnabled) 'Log action buttons should be enabled when output is non-empty'
     Assert-Ui ($window.FindName('Output').Text.Contains('永久保留名单共')) 'ViewKeep did not print keep list'
     Click-Button 'ClearLog'
     Assert-Ui ($window.FindName('Output').Text -eq '' -and $window.FindName('LogEmpty').Visibility -eq 'Visible') 'ClearLog should clear Output and restore LogEmpty'
+    Assert-Ui (!$window.FindName('CopyLog').IsEnabled -and !$window.FindName('ClearLog').IsEnabled) 'Log action buttons should disable when output is empty'
     $window.FindName('NavHome').IsChecked = $true
+    Assert-Ui ($window.FindName('ShowLog').Visibility -eq 'Visible') 'ShowLog should reappear when leaving Log page'
     $window.Width = $window.MinWidth
     $window.Height = $window.MinHeight
     $window.UpdateLayout()

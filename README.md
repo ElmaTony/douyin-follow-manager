@@ -4,7 +4,7 @@
   <p><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
   <p><strong>在 Windows 上安全审阅、整理和迁移自己的抖音关注列表。</strong></p>
   <p>采集大号关注快照与近期作品，从低作品、停更与改名转向三个维度筛选复核，支持画廊内直连取关与双账号增量迁移。</p>
-  <p><a href="#下载">下载 v0.5.7</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="#开源协议">开源协议</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
+  <p><a href="#下载">下载 v0.5.8</a> · <a href="#快速开始">快速开始</a> · <a href="#核心工作流">核心工作流</a> · <a href="#安全与数据机制">安全与数据机制</a> · <a href="#常见问题">常见问题</a> · <a href="#开源协议">开源协议</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">反馈问题</a></p>
   <img src="assets/dashboard.png" width="840" alt="示例工作台，显示迁移进度及三个审阅画廊">
   <p><sub>截图中的账号、数量和迁移结果均为虚构示例。</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | 平台 | 下载 | 运行环境 |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/douyin-follow-manager-0.5.7-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.7/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.8/douyin-follow-manager-0.5.8-windows-x64.zip) · [SHA-256 校验清单](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.8/SHA256SUMS.txt) | Windows 10/11 x64、Node.js 20 或更高版本、Google Chrome、支持 WPF 的 .NET Framework 4.8 |
 
 ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playwright Core 依赖，完整解压到可写目录即可运行。源码归档与历史发行版可在 [Releases 页面](https://github.com/ElmaTony/douyin-follow-manager/releases)查看。
 
@@ -21,8 +21,8 @@ ZIP 压缩包已内置编译好的 `关序.exe`、全部运行脚本以及 Playw
 
 | 入口 | 主要能力 |
 | --- | --- |
-| **工作台** | 展示大号关注快照时间与人数、迁移完成率、受限保留数、取关登记数、自检概要与重关提醒。 |
-| **审阅画廊** | 自动生成「低作品（&lt; 20）」「停更（&gt; 30 天）」「改名与内容转向」三套本地画廊；支持作品灯箱、标记同步与画廊内直连核验取关。 |
+| **工作台** | 展示大号关注快照时间与人数、迁移完成率、受限保留数、取关登记数、自检概要与重关提醒；支持「跟随系统 / 浅色宣纸 / 深色松烟」三态主题切换并记忆偏好。 |
+| **审阅画廊** | 自动生成「低作品（&lt; 20）」「停更（&gt; 30 天）」「改名与内容转向」三套本地画廊；支持三态主题实时切换与跨标签页同步、作品灯箱、标记同步与画廊内直连核验取关。 |
 | **迁移台账** | 按昵称、抖音号、状态标签或备注搜索，筛选待处理记录，支持一键重置可重试异常挂起项。 |
 | **账号操作** | 导入 TXT/TSV/CSV 决定名单执行本地预览、在线核对与分批取关，或导入「保留」项至永久保留名单；发起浏览器登录/绑定账号与双账号增量迁移；刷新与确认取关登记表。 |
 | **任务记录** | 实时查看任务输出日志、警告汇总、失败原因与自检报告，支持随时安全中止运行中的任务。 |

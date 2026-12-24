@@ -121,11 +121,12 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
   const payload = JSON.stringify({ data, union, receipts, sharedDecisions: true, key, rowKey, groups, presetKeep, protectedIds, filters, snapshotAt, timeZone }).replaceAll('<', '\\u003c');
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">${templateTag}<meta name="guanxu-count" content="${data.length}"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · 关注审阅</title><style>${css}</style></head>
+<meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · 关注审阅</title><script>(function(){try{var p=localStorage.getItem('guanxu:theme:'+new URL('.',location.href).href);if(p==='light'||p==='dark')document.documentElement.dataset.theme=p;}catch(e){}})();</script><style>${css}</style></head>
 <body>
 <header class="mast"><div class="wrap mast-inner">
   <span class="brand"><i class="brandmark" aria-hidden="true"></i>关注审阅</span>
   <nav aria-label="审阅画廊">${nav}</nav>
+  <button id="themeToggle" class="theme-toggle" type="button" title="切换画廊主题（跟随系统 / 浅色宣纸 / 深色松烟）" aria-label="切换画廊主题"><i class="theme-icon" aria-hidden="true"></i><span class="theme-label">跟随系统</span></button>
 </div></header>
 <main class="wrap">
   <section class="overview" aria-labelledby="page-title"><div>

@@ -7,8 +7,10 @@ const decided = mark => mark === 'keep' || mark === 'unf';
 function readLegacy() {
   const result = Object.create(null);
   legacyRecords = legacyKeys.map(key => {
-    try { return JSON.parse(localStorage.getItem(key)) || {}; }
-    catch { return {}; }
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch { return {}; }
   });
   for (const records of legacyRecords) {
     for (const [sec,mark] of Object.entries(records)) {
@@ -46,7 +48,10 @@ function readMarks(ids=union.map(d=>d.sec_uid)) {
   return marks;
 }
 function readHistory() {
-  try { return JSON.parse(sessionStorage.getItem(undoKey)) || []; } catch { return []; }
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(undoKey));
+    return Array.isArray(parsed) ? parsed.filter(e => e && typeof e === 'object' && typeof e.sec === 'string') : [];
+  } catch { return []; }
 }
 function persistHistory() {
   try { sessionStorage.setItem(undoKey,JSON.stringify(historyStack)); } catch {}

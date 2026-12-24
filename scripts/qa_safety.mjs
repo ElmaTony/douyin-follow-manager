@@ -1194,3 +1194,57 @@ test('open_review_env 与 gen_suspect_gallery / doctor 保持跨画廊与过期�
   assert.equal(listAll.status, 0, listAll.stderr);
   assert.match(listAll.stdout, /保留者35/);
 });
+
+test('accept-refollow 同步重建已有画廊；损坏 JSON 防御、transfer 备注去重与 status.mjs 时间戳去重', () => {
+  reset();
+  const snapTime = '2026-06-01T00:00:00Z';
+  write('snapshot_latest.json', {
+    exported_at: snapTime,
+    accounts: { 'u-ar': { sec_uid: 'u-ar', nickname: '重关甲', douyin_id: 'ua', works: 2, n_visible: 0, times: [] } },
+  });
+  write('ban_latest.json', [{ sec_uid: 'u-ar', status: 'normal', works_fresh: 2, secret: 0 }]);
+  write('user_keep_list.json', { keeps: [] });
+  write('unfollow_registry.json', {
+    entries: { 'u-ar': { nickname: '重关甲', douyin_id: 'ua', verified_at: '2026-06-02T00:00:00Z' } },
+    refollow_alerts: [{ sec_uid: 'u-ar', nickname: '重关甲', current_nickname: '重关甲' }],
+  });
+  assert.equal(run('run', {}, ['gallery', 'review']).status, 0);
+  assert.ok(galleryPayload(read('review_gallery.html')).receipts['u-ar']);
+  const accepted = run('run', {}, ['accept-refollow', '--all']);
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.ok(!galleryPayload(read('review_gallery.html')).receipts['u-ar'], 'accept-refollow 后画廊内 receipts 应同步移除');
+
+  // 损坏 JSON 结构校验
+  write('snapshot_latest.json', { exported_at: snapTime, accounts: [] });
+  assert.notEqual(run('build_suspects_latest', {}).status, 0);
+  write('suspects_latest.json', {});
+  assert.notEqual(run('gen_suspect_gallery', {}).status, 0);
+  write('list-bad-state.csv', `昵称,抖音号,sec_uid\n测试,abc,${sec}\n`);
+  write('unfollow_state.json', '[]');
+  const badState = run('batch_unfollow', { main: 1 }, ['--list', 'data/list-bad-state.csv', '--execute']);
+  assert.notEqual(badState.status, 0);
+  assert.match(badState.stderr, /断点状态文件格式损坏/);
+
+  // transfer --unfollow-only 多次跳过备注不重复，5 次失败备注不残留尾冒号
+  reset();
+  write('ledger.json', [{ ...record, main_follow: '', alt_unfollow: '', note: 'unfollow-only跳过(待冷却关注)' }]);
+  assert.equal(run('transfer', { allowClick: true, main: 0 }, ['--unfollow-only']).status, 0);
+  const onceNote = JSON.parse(read('ledger.json'))[0].note;
+  assert.equal((onceNote.match(/unfollow-only跳过/g) || []).length, 1);
+
+  reset();
+  write('ledger.json', [{ ...record, main_follow: 'follow_fail', fail_count: 4, note: '关注复查未变(第4次, 继续下一个)' }]);
+  assert.equal(run('transfer', { allowClick: true, main: 0 }).status, 0);
+  const fail5 = JSON.parse(read('ledger.json'))[0];
+  assert.equal(fail5.main_follow, 'skip_unknown');
+  assert.ok(!fail5.note.endsWith(': '), '5 次失败备注不应残留空尾冒号');
+
+  // status.mjs 对毫秒精度不同的同一快照时间应去重，不误报采集进度提醒
+  reset();
+  write('snapshot_latest.json', { exported_at: '2026-06-01T00:00:00Z', accounts: {} });
+  write('.snapshot-progress.json', { exported_at: '2026-06-01T00:00:00.000Z', accounts: { a: { fetch: 'pending' } } });
+  const statusRes = spawnSync(process.execPath, ['desktop/status.mjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
+  assert.equal(statusRes.status, 0, statusRes.stderr);
+  const overview = JSON.parse(statusRes.stdout);
+  assert.ok(!overview.warnings.some((w) => w.includes('作品采集结果')), '毫秒格式差异不应误报未完成采集进度');
+});

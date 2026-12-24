@@ -2,7 +2,6 @@
 const profilePrefix = 'guanxu:profile:'+new URL('.',location.href).href+':';
 const settingsPrefix = profilePrefix+'setting:';
 const deliveries = new Map();
-let replayBatch = false;
 function loadDelivery(sec) {
   try {
     const entry = JSON.parse(localStorage.getItem(profilePrefix+sec));
@@ -72,6 +71,7 @@ function profileClick(e) {
 document.addEventListener('click',profileClick);
 document.addEventListener('auxclick',profileClick);
 window.addEventListener('storage',e=>{
+  if (e.storageArea!==localStorage) return;
   if (e.key===null) {
     deliveries.clear();
     for (const sec of byId.keys()) { loadDelivery(sec); refreshProfileLabel(sec); }
@@ -99,7 +99,7 @@ function pendingBatch() {
 function rowPos() {
   const remaining = pendingBatch(), size=Number(batchSize.value);
   $('btnRow').disabled = !remaining.length || copyingBatch;
-  $('btnRowReset').disabled = copyingBatch || (!cursor && !visible.some(d=>deliveries.has(d.sec_uid)));
+  $('btnRowReset').disabled = copyingBatch || !visible.length || (replayBatch && cursor===0) || (!cursor && !visible.some(d=>deliveries.has(d.sec_uid)));
   $('btnRow').textContent = size===1 ? '打开下一位主页' : '打开下 5 位主页';
   if (!visible.length) { $('rowPos').textContent=''; return; }
   if (!remaining.length) { $('rowPos').textContent='当前结果的主页链接已处理完'; return; }
@@ -117,10 +117,11 @@ $('btnRow').addEventListener('click', async e=>{
   if (!batch.length) { rowPos(); return; }
   if (batchSize.value==='1' && reuseProfile.checked && batch.length) {
     copyingBatch=true; rowPos();
-    const start=cursor;
+    const start=cursor, sig=viewSignature();
     try {
-      if (await openInProfileTab(batch[0].sec_uid) && visible===view && cursor===start && view.includes(batch[0])) {
-        setCursor(view.indexOf(batch[0])+1);
+      if (await openInProfileTab(batch[0].sec_uid) && viewSignature()===sig && cursor===start) {
+        const idx=visible.indexOf(batch[0]);
+        if (idx>=0) setCursor(idx+1);
       }
     } finally { copyingBatch=false; rowPos(); }
     return;

@@ -41,8 +41,9 @@ const snapshot = !fs.existsSync(path.join(dir,'snapshot_latest.json')) ? null : 
 });
 if (fs.existsSync(path.join(dir,'.snapshot-progress.json'))) read('采集进度', () => {
   const work = json('.snapshot-progress.json');
-  const age = Date.now()-Date.parse(work.exported_at);
-  if (work.exported_at === snapshot?.date || !(age >= 0 && age <= 6*3600000)) return;
+  const workTime = Date.parse(work.exported_at);
+  const age = Date.now() - workTime;
+  if ((snapshot && workTime === Date.parse(snapshot.date)) || !(age >= 0 && age <= 6*3600000)) return;
   const rows = Object.values(work.accounts || {});
   const parts = ['本轮已保存 '+rows.filter(a=>a.fetch==='ok').length+' / '+rows.length+' 位博主的作品采集结果'];
   if (fs.existsSync(path.join(dir,'.profile-progress.json'))) {

@@ -134,7 +134,7 @@ async function clickConfirm(page) {
 function clearNoteParts(note, side) {
   const patterns = side === 'main'
     ? [/^main身份核对失败:.*$/, /^重试\d+次仍失败$/, /^(?:main)?关注复查未变.*$/, /^关注重试\d+次仍失败.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/, /^关注按钮文案不符:.*$/, /^未找到关注按钮.*$/]
-    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/];
+    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/, /^alt侧未关注\(异常\)$/];
   return String(note || '')
     .split(';')
     .map((s) => s.trim())
@@ -166,8 +166,16 @@ async function captureToast(page, ms = 3000) {
   return [...new Set(found)];
 }
 
-const registry = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8')).entries;
-const keepIds = new Set(JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8')).keeps.map((entry) => entry.sec_uid));
+const regRaw = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8'));
+if (!regRaw || !regRaw.entries || typeof regRaw.entries !== 'object' || Array.isArray(regRaw.entries)) {
+  throw new Error('取关登记表 data/unfollow_registry.json 格式错误');
+}
+const registry = regRaw.entries;
+const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
+if (!keepRaw || !Array.isArray(keepRaw.keeps)) {
+  throw new Error('保留名单 data/user_keep_list.json 格式错误');
+}
+const keepIds = new Set(keepRaw.keeps.map((entry) => entry?.sec_uid).filter(Boolean));
 
 let m, a;
 try {
@@ -186,7 +194,7 @@ try {
       t.fail_count = (t.fail_count || 0) + 1;
       if (t.fail_count >= 5) {
         t.main_follow = 'skip_unknown';
-        t.note = '关注重试5次仍失败(无限制提示), 转人工: ' + clearNoteParts(t.note, 'main');
+        t.note = ['关注重试5次仍失败(无限制提示), 转人工', clearNoteParts(t.note, 'main')].filter(Boolean).join(': ');
       } else {
         t.note = [clearNoteParts(t.note, 'main'), `${detail}(第${t.fail_count}次, 继续下一个)`].filter(Boolean).join('; ');
       }
@@ -245,7 +253,7 @@ try {
         }
         if (UNFOLLOW_ONLY) {
           log(`[unfollow-only] ${t.nickname} 大号未关注, 跳过(待冷却后关注)`);
-          t.note = (t.note ? t.note + '; ' : '') + 'unfollow-only跳过(待冷却关注)';
+          t.note = [clearNoteParts(t.note, 'main'), 'unfollow-only跳过(待冷却关注)'].filter(Boolean).join('; ');
           saveLedger(rows);
           needSkipDelay = true;
           continue; // 不计 processed, 继续找下一个可安全取关的
@@ -389,7 +397,7 @@ try {
               const sACheck = await readStatus(a.page, t.sec_uid);
               if (sACheck.follow_status === 0) {
                 t.alt_unfollow = 'skip_not_following';
-                t.note = (t.note ? t.note + '; ' : '') + 'alt侧未关注(异常)';
+                t.note = [clearNoteParts(t.note, 'alt'), 'alt侧未关注(异常)'].filter(Boolean).join('; ');
               } else {
                 const risk = await riskIn(a.page);
                 if (risk.length) {
@@ -449,7 +457,7 @@ try {
             }
           } else {
             t.alt_unfollow = 'skip_not_following';
-            t.note = (t.note ? t.note + '; ' : '') + 'alt侧未关注(异常)';
+            t.note = [clearNoteParts(t.note, 'alt'), 'alt侧未关注(异常)'].filter(Boolean).join('; ');
             log(`小号侧该人 follow_status=${sA.follow_status}, 跳过取关`);
           }
         } catch (err) {

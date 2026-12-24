@@ -11,6 +11,40 @@ const completed = sec => Date.parse(receipts[sec]?.at)>=Date.parse(snapshotAt);
 const fixedLabel = d => (completed(d.sec_uid) ? '已取关登记' : '') || d.badgeFix || (protectedSet.has(d.sec_uid) ? '名单保留' : '');
 const fmt = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n ?? '—');
 
+const themeKey = 'guanxu:theme:' + new URL('.', location.href).href;
+const themeLabels = { auto: '跟随系统', light: '浅色宣纸', dark: '深色松烟' };
+function readThemePref() {
+  try {
+    const val = localStorage.getItem(themeKey);
+    return val === 'light' || val === 'dark' ? val : 'auto';
+  } catch { return 'auto'; }
+}
+function applyTheme(mode) {
+  const normalized = mode === 'light' || mode === 'dark' ? mode : 'auto';
+  if (normalized === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = normalized;
+  const btn = $('themeToggle');
+  if (btn) {
+    btn.dataset.mode = normalized;
+    const label = btn.querySelector('.theme-label');
+    if (label) label.textContent = themeLabels[normalized];
+    btn.setAttribute('aria-label', '切换画廊主题（当前：' + themeLabels[normalized] + '）');
+    btn.title = '当前主题：' + themeLabels[normalized] + '（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）';
+  }
+}
+applyTheme(readThemePref());
+$('themeToggle')?.addEventListener('click', () => {
+  const current = readThemePref();
+  const sysDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const order = sysDark ? ['auto', 'light', 'dark'] : ['auto', 'dark', 'light'];
+  const next = order[(order.indexOf(current) + 1) % order.length];
+  try {
+    if (next === 'auto') localStorage.removeItem(themeKey);
+    else localStorage.setItem(themeKey, next);
+  } catch {}
+  applyTheme(next);
+});
+
 let state = readMarks();
 const preset = new Set(presetKeep);
 function effectiveMark(sec,stored) {
@@ -48,6 +82,8 @@ function restoreView() {
 let visible = [];
 let copyingBatch = false;
 let markingInViewer = false;
+let replayBatch = false;
+const activeDecisions = new Set();
 const sessionKey = KEY+':review-session:'+new URL('.',location.href).href;
 let savedSession;
 try { savedSession = JSON.parse(sessionStorage.getItem(sessionKey)); } catch {}
@@ -208,13 +244,23 @@ function authorLink(file,sec,trail,rootFocused) {
   return file+'#'+hash;
 }
 let incomingTrail=[], rootFocused=false;
+function badgeTone(text) {
+  if (text.includes('旧标记冲突') || text === '异常保留' || text === '改名+内容转向') return 'b-warn';
+  if (text === '已取关登记') return 'b-done';
+  if (text === '名单保留' || text === '已标保留') return 'b-keep';
+  if (text === '私密' || text === '本轮暂缓' || text.includes('待核')) return 'b-muted';
+  if (text.includes('变化') || text.includes('改名') || text.includes('回退') || text.includes('新增关注') || text.includes('无可见日期') || text.includes('历史名称不同')) return 'b-change';
+  return '';
+}
 function card(d) {
   const locked = fixedLabel(d), mark = markOf(d.sec_uid), url = profile(d.sec_uid);
-  const badges = [...(d.tags || []).filter(t => !(locked && t === '已标保留'))];
-  for (const label of d.changes || []) if (!badges.includes(label)) badges.push(label);
-  if (!locked && mark==='conflict') badges.push('旧标记冲突 · 请重新选择');
-  if (d.secret) badges.push('私密');
-  if (locked) badges.push(locked);
+  const badges = [...(d.tags || []).filter(t => !(locked && t === '已标保留'))].map(text => ({ text, cls: badgeTone(text) }));
+  for (const label of d.changes || []) {
+    if (!badges.some(b => b.text === label)) badges.push({ text: label, cls: 'b-change' });
+  }
+  if (!locked && mark==='conflict') badges.push({ text: '旧标记冲突 · 请重新选择', cls: 'b-warn' });
+  if (d.secret) badges.push({ text: '私密', cls: 'b-muted' });
+  if (locked) badges.push({ text: locked, cls: badgeTone(locked) });
   const lines = d.extraLines || [];
   const detailsForCard = !locked && mark==='conflict' ? [{cls:'warn',text:conflictDetail(d.sec_uid)},...lines] : lines;
   const extras = detailsForCard.filter(x => x?.text).map(x =>
@@ -226,7 +272,7 @@ function card(d) {
     <div class="account-id">抖音号 ${esc(d.douyin_id || '—')}</div></div>
     ${covers(d)}
     <div class="body"><div class="meta">${details.join('　·　')}</div>
-    ${badges.length ? '<div class="badges">' + badges.map(t => '<span>' + esc(t) + '</span>').join('') + '</div>' : ''}
+    ${badges.length ? '<div class="badges">' + badges.map(b => '<span' + (b.cls ? ' class="' + b.cls + '"' : '') + '>' + esc(b.text) + '</span>').join('') + '</div>' : ''}
     ${(d.changeFacts || []).map(f=>'<p class="meta">'+esc(f)+'</p>').join('')}${extras}${workList(d)}
     ${(d.alsoIn || []).map(g=>'<a class="other-gallery" href="'+esc(authorLink(g.href,d.sec_uid,[...incomingTrail,currentGallery],rootFocused))+'">'+esc(g.name)+(g.note ? ' · '+esc(g.note) : '')+' ↗</a>').join('')}</div>
     <div class="ops">${locked ? `<button class="b-lock" disabled>${esc(locked)} · 不可标记</button>` :
@@ -305,26 +351,46 @@ $('content').addEventListener('click', event => {
   void applyDecision(sec,mark);
 });
 async function applyDecision(sec,mark) {
-  const seen = markOf(sec);
-  return withDecisionLock(sec,()=>{
-    const previous = recordFor(sec);
-    const current = previous?.mark ?? readLegacy()[sec] ?? '';
-    const effective = effectiveMark(sec,readMarks([sec])[sec]);
-    if (effective !== seen) {
-      state = readMarks(); render(); toast('此账号刚在其他页更改，请核对后再标记'); return false;
-    }
-    if (seen === mark && (current === mark || (mark === 'keep' && !current && preset.has(sec)))) return true;
-    const rev = crypto.randomUUID();
-    localStorage.setItem(decisionPrefix+sec,JSON.stringify({mark,rev,at:new Date().toISOString()}));
-    state[sec] = mark;
-    historyStack.push({sec,previous,rev,index:lbEl.open && lb.sec===sec ? lb.idx : 0});
-    if (historyStack.length>50) historyStack.shift();
-    persistHistory(); updateUndo();
-    const row = $('content').querySelector('.card[data-sec="'+CSS.escape(sec)+'"]');
-    if (row && current!=='conflict') updateMarkedRow(row,sec,markOf(sec),mark);
-    else render();
-    return true;
-  });
+  if (activeDecisions.has(sec)) return false;
+  activeDecisions.add(sec);
+  try {
+    const seen = markOf(sec);
+    return await withDecisionLock(sec,()=>{
+      const previous = recordFor(sec);
+      const current = previous?.mark ?? readLegacy()[sec] ?? '';
+      const effective = effectiveMark(sec,readMarks([sec])[sec]);
+      if (effective !== seen) {
+        state = readMarks(); render(); toast('此账号刚在其他页更改，请核对后再标记'); return false;
+      }
+      if (mark === 'none' && seen === '' && !current) return true;
+      if (seen === mark && (current === mark || (mark === 'keep' && !current && preset.has(sec)))) return true;
+      const rev = crypto.randomUUID();
+      localStorage.setItem(decisionPrefix+sec,JSON.stringify({mark,rev,at:new Date().toISOString()}));
+      state[sec] = mark;
+      historyStack.push({sec,previous,rev,index:lbEl.open && lb.sec===sec ? lb.idx : 0});
+      if (historyStack.length>50) historyStack.shift();
+      persistHistory(); updateUndo();
+      const row = $('content').querySelector('.card[data-sec="'+CSS.escape(sec)+'"]');
+      if (row && current!=='conflict') updateMarkedRow(row,sec,markOf(sec),mark);
+      else {
+        const conflictIdx = visible.findIndex(d => d.sec_uid === sec);
+        const hadFocus = Boolean(row && row.contains(document.activeElement));
+        render();
+        if (hadFocus && (typeof lbEl === 'undefined' || !lbEl.open)) {
+          if (visible.length) {
+            const nextSec = visible[Math.min(Math.max(0, conflictIdx), visible.length - 1)].sec_uid;
+            const targetMark = mark === 'none' ? 'none' : (markOf(sec) || 'keep');
+            const nextCard = $('content').querySelector('[data-sec="' + CSS.escape(nextSec) + '"]');
+            (nextCard?.querySelector('[data-mark="' + targetMark + '"]:not(:disabled)') ||
+              nextCard?.querySelector('.b-keep:not(:disabled), .b-unf:not(:disabled), .cover'))?.focus({preventScroll:true});
+          } else $('markFilter').focus({preventScroll:true});
+        }
+      }
+      return true;
+    });
+  } finally {
+    activeDecisions.delete(sec);
+  }
 }
 function updateMarkedRow(row,sec,mark,actionMark=mark) {
   if (!matches(byId.get(sec))) {
@@ -358,7 +424,11 @@ function updateMarkedRow(row,sec,mark,actionMark=mark) {
   } else {
     row.classList.toggle('keep', mark === 'keep');
     row.classList.toggle('unf', mark === 'unf');
-    row.querySelector('.b-reset').disabled=!mark;
+    const resetBtn = row.querySelector('.b-reset');
+    if (document.activeElement === resetBtn && !mark) {
+      row.querySelector('.b-unf:not(:disabled), .b-keep:not(:disabled), .cover')?.focus({preventScroll:true});
+    }
+    resetBtn.disabled=!mark;
     row.querySelectorAll('.b-keep,.b-unf').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mark === mark)));
     counters(); updateExport();
   }
@@ -374,6 +444,7 @@ async function undoDecision(showInViewer) {
       else localStorage.removeItem(decisionPrefix+last.sec);
     }
     historyStack.splice(historyStack.indexOf(last),1);
+    if (typeof skippedInPreview !== 'undefined') skippedInPreview.delete(last.sec);
     persistHistory(); updateUndo();
     state = readMarks(); render();
     const author = byId.get(last.sec);
@@ -404,6 +475,10 @@ function refreshDecisions(reason='other-tab') {
 }
 window.addEventListener('storage', e => {
   if (e.storageArea!==localStorage) return;
+  if (e.key===null || e.key===themeKey) {
+    applyTheme(readThemePref());
+    if (e.key===themeKey) return;
+  }
   if (e.key?.startsWith(decisionPrefix)) {
     const sec=e.key.slice(decisionPrefix.length);
     if (!byId.has(sec)) { state=readMarks(); updateExport(); return; }
@@ -413,6 +488,7 @@ window.addEventListener('storage', e => {
       const mark=markOf(sec);
       if (old!=='conflict' && mark!=='conflict') {
         updateMarkedRow(row,sec,mark);
+        updateUndo();
         if (lbEl.open) renderLb();
         return;
       }
@@ -432,6 +508,7 @@ $('multiOnly').addEventListener('change', changeView);
 $('changedOnly').addEventListener('change', changeView);
 function followAccountLink() {
   if (typeof lbEl !== 'undefined' && lbEl?.open) closeLb();
+  replayBatch = false;
   const params = new URLSearchParams(location.hash.slice(1));
   const id = params.get('account');
   linkedAccount = Boolean(id);
@@ -460,6 +537,7 @@ function followAccountLink() {
 }
 window.addEventListener('hashchange',followAccountLink);
 $('returnToList').addEventListener('click',()=>{
+  replayBatch = false;
   clearAccountLink();
   restoreView();
   render(); restorePosition();
@@ -517,11 +595,15 @@ function decisionList() {
   }).join('\n');
 }
 $('btnCopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(decisionList()); toast('决定名单已复制'); }
+  const text = decisionList();
+  if (!text) { toast('当前导出范围内已无可用记录'); return; }
+  try { await navigator.clipboard.writeText(text); toast('决定名单已复制'); }
   catch { toast('复制失败，可使用下载按钮保存名单'); }
 });
 $('btnDown').addEventListener('click', () => {
-  const url = URL.createObjectURL(new Blob([decisionList()], {type:'text/plain;charset=utf-8'}));
+  const text = decisionList();
+  if (!text) { toast('当前导出范围内已无可用记录'); return; }
+  const url = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
   const link = document.createElement('a');
   const scope=$('exportScope').value, gallery=document.querySelector('nav [aria-current]').textContent;
   const label=scope==='combined' ? '三个画廊已标记' : gallery+'-'+(scope==='all'?'整个画廊':'当前结果');

@@ -141,6 +141,12 @@ try {
     await page.goto(url(file), { waitUntil: 'domcontentloaded' });
     await page.evaluate(()=>{ localStorage.clear(); sessionStorage.clear(); });
     await page.reload({waitUntil:'domcontentloaded'});
+    // 验证损坏的 sessionStorage 撤销历史不会导致页面崩溃。
+    await page.evaluate(() => { sessionStorage.setItem(undoKey, '{broken-json'); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { sessionStorage.setItem(undoKey, '{"not":"array"}'); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { sessionStorage.removeItem(undoKey); });
     const cfg = await page.locator('#gallery-data').evaluate(el => JSON.parse(el.textContent));
     const cards = page.locator('.card');
     assert.equal(await cards.count(), cfg.data.length);
@@ -355,6 +361,19 @@ try {
       assert.equal(focusedReset.mark, 'none');
       await page.locator('.card[data-sec="'+keepFocusCandidates[1].sec_uid+'"] .b-reset').click();
       await settleDecisions(page);
+      // 验证 markFilter='all' 时点击「移回未审」焦点不丢失到 document.body。
+      await page.locator('#markFilter').selectOption('all');
+      await page.locator('.card[data-sec="'+keepFocusCandidates[0].sec_uid+'"] .b-keep').click();
+      await settleDecisions(page);
+      await page.locator('.card[data-sec="'+keepFocusCandidates[0].sec_uid+'"] .b-reset').click();
+      await settleDecisions(page);
+      const resetAllFocus = await page.evaluate(() => ({
+        inCard: Boolean(document.activeElement?.closest('.card')),
+        sec: document.activeElement?.closest('.card')?.dataset?.sec,
+        isBody: document.activeElement === document.body,
+      }));
+      assert.equal(resetAllFocus.isBody, false, '在全部视图移回未审后焦点不应落到 body');
+      assert.equal(resetAllFocus.sec, keepFocusCandidates[0].sec_uid);
       await page.locator('#markFilter').selectOption('all');
     }
     console.log(path.basename(file), '列表 / 四种宽度 / 标记恢复 / 筛选 / 导出 / 批量浏览通过');
@@ -365,9 +384,32 @@ try {
     const cfg = JSON.parse(document.getElementById('gallery-data').textContent);
     localStorage.removeItem(cfg.key);
     localStorage.removeItem(cfg.rowKey);
+    localStorage.removeItem(themeKey);
   });
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('.card').first().waitFor();
+  // 验证三态主题切换、持久化、跨标签页同步与窄屏零溢出。
+  assert.equal(await page.locator('#themeToggle').getAttribute('data-mode'), 'auto');
+  const syncThemePage = await context.newPage();
+  await syncThemePage.goto(url(target), { waitUntil: 'domcontentloaded' });
+  await page.locator('#themeToggle').click();
+  const mode1 = await page.locator('#themeToggle').getAttribute('data-mode');
+  assert.equal(mode1, 'dark');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await syncThemePage.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await page.locator('#themeToggle').click();
+  assert.equal(await page.locator('#themeToggle').getAttribute('data-mode'), 'light');
+  await syncThemePage.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await page.locator('#themeToggle').getAttribute('data-mode'), 'light');
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await fits();
+  }
+  await page.locator('#themeToggle').click();
+  assert.equal(await page.locator('#themeToggle').getAttribute('data-mode'), 'auto');
+  await syncThemePage.waitForFunction(() => !document.documentElement.dataset.theme);
+  await syncThemePage.close();
   if (output) await page.screenshot({path:path.join(output, 'qa_gallery.png')});
   await page.emulateMedia({colorScheme:'dark'});
   await page.setViewportSize({width:390,height:844});
@@ -432,8 +474,10 @@ try {
     await page.waitForFunction(sec => document.querySelector('#search').value === sec, linkedSec);
     assert.equal(await page.locator('#lb').evaluate(el => el.open), false, 'hashchange 跳转定位时应关闭已打开的灯箱');
     assert.equal(await page.locator('#sortOrder').inputValue(), 'followers');
+    if (await page.locator('#btnRowReset').isEnabled()) await page.locator('#btnRowReset').click();
     await page.locator('#returnToList').click();
     assert.equal(await page.locator('#sortOrder').inputValue(), 'followers');
+    assert.equal(await page.evaluate(() => replayBatch), false, '从单人定位返回原列表应复位 replayBatch');
     await page.locator('#sortOrder').selectOption('default');
   }
   assert.deepEqual(errors, []);
@@ -478,12 +522,15 @@ async function checkLongReview(browser) {
     assert.match(await page.locator('#lbPos').textContent(),/^2 /);
     await page.locator('#lbUnf').dblclick(); await settleDecisions(page);
     assert.equal(Object.keys(await marks()).length,1,'双击只能标记一位');
+    assert.ok(await page.evaluate(() => document.getElementById('lb').contains(document.activeElement)), '灯箱连续标定后焦点应留在灯箱内');
     await page.locator('#lbUndo').click(); await settleDecisions(page);
     assert.deepEqual(await marks(),{});
     assert.ok(await page.locator('#lbProfile').getAttribute('data-profile')===author.sec_uid);
     assert.match(await page.locator('#lbPos').textContent(),/^2 /);
+    assert.equal(await page.locator('#lbReviewStatus').getAttribute('data-state'), 'none');
     await page.locator('#lbSkip').click();
     assert.deepEqual(await marks(),{});
+    assert.ok(await page.evaluate(() => document.getElementById('lb').contains(document.activeElement)), '灯箱暂跳后焦点应留在灯箱内');
     const run=Math.min(editable.length-2,12);
     for(let i=0;i<run;i++) { await page.locator('#lbKeep').click(); await settleDecisions(page); }
     assert.equal(Object.keys(await marks()).length,run);
