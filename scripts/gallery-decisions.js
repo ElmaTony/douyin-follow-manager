@@ -3,14 +3,23 @@ const decisionPrefix = 'guanxu:decision:'+new URL('.',location.href).href+':';
 const legacyKeys = ['review_state_v2','stale_state_v1','suspect_state_v1'];
 const legacyNames = ['低作品','停更','改名与内容变更'];
 let legacyRecords = [];
+const legacyRawCache = legacyKeys.map(() => ({ raw: undefined, parsed: {} }));
+const recordRawCache = new Map();
 const decided = mark => mark === 'keep' || mark === 'unf';
 function readLegacy() {
   const result = Object.create(null);
-  legacyRecords = legacyKeys.map(key => {
+  legacyRecords = legacyKeys.map((key, i) => {
+    let raw = null;
+    try { raw = localStorage.getItem(key); } catch { return {}; }
+    if (legacyRawCache[i].raw === raw) return legacyRawCache[i].parsed;
+    let parsed = {};
     try {
-      const parsed = JSON.parse(localStorage.getItem(key));
-      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    } catch { return {}; }
+      const value = JSON.parse(raw);
+      parsed = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { parsed = {}; }
+    legacyRawCache[i].raw = raw;
+    legacyRawCache[i].parsed = parsed;
+    return parsed;
   });
   for (const records of legacyRecords) {
     for (const [sec,mark] of Object.entries(records)) {
@@ -25,12 +34,17 @@ function conflictDetail(sec) {
     [legacyNames[i]+'：'+(records[sec]==='keep'?'保留':'取关')] : []).join('，');
 }
 function recordFor(sec) {
+  let raw = null;
+  try { raw = localStorage.getItem(decisionPrefix+sec); } catch { return null; }
+  const cached = recordRawCache.get(sec);
+  if (cached && cached.raw === raw) return cached.parsed;
+  let parsed = null;
   try {
-    const r = JSON.parse(localStorage.getItem(decisionPrefix+sec));
-    return r && typeof r === 'object' ? r : null;
-  } catch {
-    return null;
-  }
+    const r = JSON.parse(raw);
+    parsed = r && typeof r === 'object' && !Array.isArray(r) ? r : null;
+  } catch { parsed = null; }
+  recordRawCache.set(sec, { raw, parsed });
+  return parsed;
 }
 function readMarks(ids=union.map(d=>d.sec_uid)) {
   const marks = Object.create(null);
@@ -39,7 +53,7 @@ function readMarks(ids=union.map(d=>d.sec_uid)) {
     for (const sec of ids) {
       const record = recordFor(sec);
       const mark = record?.mark ?? legacy[sec];
-      const receipt = receipts[sec];
+      const receipt = Object.hasOwn(receipts, sec) ? receipts[sec] : null;
       if (mark==='unf' && receipt && (completed(sec) || (receipt.rev && receipt.rev===record?.rev) ||
           !record?.at || Date.parse(record.at)<=Date.parse(receipt.at))) continue;
       if (mark) marks[sec] = mark;

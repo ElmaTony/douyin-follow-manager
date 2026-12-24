@@ -10,7 +10,7 @@ import { initialize } from './local-state.mjs';
 initialize();
 import { CHROME, PROJ, DATA } from './lib.mjs';
 
-import { galleryPayload, isLedgerHeld, isLedgerPending, parseCsv, snapshotTime, staleAtSnapshot, writeTextAtomic } from './core.mjs';
+import { galleryPayload, isLedgerHeld, isLedgerPending, isPlainObject, isValidBinding, isValidSnapshot, parseCsv, snapshotTime, staleAtSnapshot, writeTextAtomic } from './core.mjs';
 
 const results = [];
 const add = (level, name, detail) => results.push({ level, name, detail });
@@ -29,15 +29,7 @@ for (const a of ['main', 'alt']) {
     continue;
   }
   const bound = j(bindFile);
-  const valid = Boolean(
-    bound &&
-      typeof bound === 'object' &&
-      !Array.isArray(bound) &&
-      typeof bound.sec_uid === 'string' &&
-      bound.sec_uid.trim() &&
-      typeof bound.short_id === 'string' &&
-      bound.short_id.trim()
-  );
+  const valid = isValidBinding(bound);
   if (!valid) {
     add('FAIL', a + ' 账号绑定', '绑定文件损坏或缺少账号标识');
     continue;
@@ -66,7 +58,7 @@ if (Array.isArray(ledger)) {
 } else add('FAIL', '台账 ledger.json', '缺失或解析失败');
 
 const reg = j(path.join(DATA, 'unfollow_registry.json'));
-if (reg && reg.entries && typeof reg.entries === 'object' && !Array.isArray(reg.entries)) {
+if (isPlainObject(reg) && isPlainObject(reg.entries)) {
   const n = Object.keys(reg.entries).length;
   const alerts = Array.isArray(reg.refollow_alerts) ? reg.refollow_alerts.length : 0;
   add(alerts > 0 ? 'WARN' : 'PASS', '已取关登记表', alerts > 0 ? `${n} 人 (疑似重新关注 ${alerts} 人)` : `${n} 人`);
@@ -77,15 +69,7 @@ add(Array.isArray(keep?.keeps) ? 'PASS' : 'FAIL', '保留名单', Array.isArray(
 
 const snapFile = path.join(DATA, 'snapshot_latest.json');
 const snapLatest = j(snapFile);
-const snapValid = Boolean(
-  snapLatest &&
-    typeof snapLatest === 'object' &&
-    !Array.isArray(snapLatest) &&
-    Number.isFinite(Date.parse(snapLatest.exported_at)) &&
-    snapLatest.accounts &&
-    typeof snapLatest.accounts === 'object' &&
-    !Array.isArray(snapLatest.accounts)
-);
+const snapValid = isValidSnapshot(snapLatest);
 if (snapValid) {
   const hours = (Date.now() - Date.parse(snapLatest.exported_at)) / 3600000;
   add(hours < 72 ? 'PASS' : 'WARN', '最新快照', `${Object.keys(snapLatest.accounts).length} 人, ${hours.toFixed(1)} 小时前`);
@@ -116,7 +100,7 @@ const expReview = accs.filter(([sec, a]) => {
 }).length;
 const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid) && (!snapValid || Object.hasOwn(snapLatest.accounts, x.sec_uid))).length;
 const prevRaw = j(path.join(DATA, 'snapshot_previous.json'));
-const previousAccounts = prevRaw?.accounts && typeof prevRaw.accounts === 'object' && !Array.isArray(prevRaw.accounts) ? prevRaw.accounts : {};
+const previousAccounts = isPlainObject(prevRaw?.accounts) ? prevRaw.accounts : {};
 const expStale = asOf === null ? null : accs.filter(([sec, account]) =>
   !bannedLatest.has(sec) && staleAtSnapshot(account, asOf, verifiedAccounts.get(sec), previousAccounts[sec])
 ).length;

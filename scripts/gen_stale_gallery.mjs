@@ -2,11 +2,11 @@
  * gen_stale_gallery — 停更分组审阅画廊（30-90 / 90-180 / 180+，读最新快照）
  */
 import fs from 'node:fs';
-import { readJson, snapshotTime, staleAtSnapshot, writeTextAtomic } from './core.mjs';
+import { isPlainObject, isValidSnapshot, readJson, snapshotTime, staleAtSnapshot, writeTextAtomic } from './core.mjs';
 import { buildGallery } from './gallery.mjs';
 
 const snap = readJson('data/snapshot_latest.json');
-if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !snap.accounts || typeof snap.accounts !== 'object' || Array.isArray(snap.accounts)) {
+if (!isValidSnapshot(snap)) {
   console.error('缺少或损坏 snapshot_latest.json'); process.exit(1);
 }
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
@@ -14,14 +14,14 @@ if (!Array.isArray(bans)) throw new Error('处罚核验文件 ban_latest.json �
 const verified = new Map(bans.map(b=>[b.sec_uid,b]));
 const bannedSet = new Set(bans.filter((b) => b.status === 'banned').map((b) => b.sec_uid));
 const kp = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
-if (!kp || !Array.isArray(kp.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
-const pend = readJson('data/review_pending.json') || { pending: [] };
+if (!isPlainObject(kp) || !Array.isArray(kp.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
+const pend = readJson('data/review_pending.json');
 const keepSet = new Set(kp.keeps.map((k) => k.sec_uid));
-const pendSet = new Set((pend.pending || []).map((p) => p.sec_uid));
+const pendSet = new Set((Array.isArray(pend?.pending) ? pend.pending : []).map((p) => p?.sec_uid).filter(Boolean));
 
 const asOf = snapshotTime(snap);
 const priorRaw = readJson('data/snapshot_previous.json')?.accounts;
-const priorAccounts = priorRaw && typeof priorRaw === 'object' && !Array.isArray(priorRaw) ? priorRaw : {};
+const priorAccounts = isPlainObject(priorRaw) ? priorRaw : {};
 const GROUP_RANK = { s3090: 0, s90180: 1, s180: 2, unknown: 3 };
 const data = [];
 let excludedBanned = 0;

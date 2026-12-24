@@ -30,14 +30,22 @@ export async function selfInfo(ctx, common) {
 export function currentOwner(page, common) {
   return page.evaluate(async (common) => {
     const qs = new URLSearchParams({ ...common, source_type: '1', publish_video_strategy_type: '2' });
-    const r = await fetch('https://www.douyin.com/aweme/v1/web/user/profile/self/?' + qs, {
-      headers: { accept: 'application/json', referer: 'https://www.douyin.com/' }, credentials: 'include',
-    });
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 20000) : null;
     let d;
     try {
-      d = await r.json();
-    } catch {
-      throw new Error('接口返回非 JSON 内容（可能触发平台验证或登录失效）');
+      const r = await fetch('https://www.douyin.com/aweme/v1/web/user/profile/self/?' + qs, {
+        headers: { accept: 'application/json', referer: 'https://www.douyin.com/' },
+        credentials: 'include',
+        ...(ac ? { signal: ac.signal } : {}),
+      });
+      try {
+        d = await r.json();
+      } catch {
+        throw new Error('接口返回非 JSON 内容（可能触发平台验证或登录失效）');
+      }
+    } finally {
+      if (timer != null) clearTimeout(timer);
     }
     return {
       status_code: d?.status_code, nickname: d?.user?.nickname, sec_uid: d?.user?.sec_uid,

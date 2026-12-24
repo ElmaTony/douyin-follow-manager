@@ -147,6 +147,24 @@ try {
         (!$done) -and (!$held)
     })
     Assert-Ui ($window.FindName('Rows').Items.Count -eq $pending.Count) 'Pending filter failed'
+    # 验证 StatusFilter 下拉与 PendingOnly 双向联动及多状态筛选
+    $statusCombo = $window.FindName('StatusFilter')
+    Assert-Ui ($null -ne $statusCombo) 'StatusFilter ComboBox is missing'
+    Assert-Ui ($statusCombo.SelectedIndex -eq 1) 'Checking PendingOnly should sync StatusFilter to pending'
+    $statusCombo.SelectedIndex = 2
+    Assert-Ui ($window.FindName('PendingOnly').IsChecked -eq $false) 'Switching StatusFilter to held should uncheck PendingOnly'
+    $heldCount = @($expected | Where-Object {
+        $done = ($_.alt_unfollow -eq 'done') -or (($_.main_follow -in @('done','already')) -and ($_.alt_unfollow -eq 'skip_not_following'))
+        (!$done) -and (($_.main_follow -in @('skip_restricted','skip_protected','skip_unknown','id_check_fail')) -or ($_.alt_unfollow -in @('skip_id_fail','skip_unknown')))
+    }).Count
+    Assert-Ui ($window.FindName('Rows').Items.Count -eq $heldCount) ("Held filter count mismatch: " + $window.FindName('Rows').Items.Count + " vs $heldCount")
+    $statusCombo.SelectedIndex = 3
+    $doneCount = @($expected | Where-Object {
+        ($_.alt_unfollow -eq 'done') -or (($_.main_follow -in @('done','already')) -and ($_.alt_unfollow -eq 'skip_not_following'))
+    }).Count
+    Assert-Ui ($window.FindName('Rows').Items.Count -eq $doneCount) ("Done filter count mismatch: " + $window.FindName('Rows').Items.Count + " vs $doneCount")
+    $statusCombo.SelectedIndex = 1
+    Assert-Ui ($window.FindName('PendingOnly').IsChecked -eq $true) 'Switching StatusFilter to pending should check PendingOnly'
     if ($useFixture) {
         Assert-Ui ($window.FindName('ResetHeld').IsEnabled) 'ResetHeld button should be enabled when retryable held rows exist'
         Click-Button 'ResetHeld'

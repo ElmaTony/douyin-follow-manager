@@ -1,17 +1,12 @@
 /** Compare two complete samples by the platform's stable account identifier. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { localDate, reportCsvText, tierOf, visibleTimes, writeTextAtomic } from './core.mjs';
+import { isValidSnapshot, localDate, reportCsvText, tierOf, visibleTimes, writeTextAtomic } from './core.mjs';
 
 function load(file) {
   if (!fs.existsSync(file)) throw new Error('需要两次完整的关注快照才能对比。');
   const snapshot = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (
-    !Number.isFinite(Date.parse(snapshot?.exported_at)) ||
-    !snapshot.accounts ||
-    typeof snapshot.accounts !== 'object' ||
-    Array.isArray(snapshot.accounts)
-  ) {
+  if (!isValidSnapshot(snapshot)) {
     throw new Error('快照无效或尚无上一次采集记录');
   }
   return snapshot;
@@ -40,9 +35,9 @@ for (const sec of new Set([...Object.keys(latest.accounts), ...Object.keys(old.a
     const older = recentPost(a), now = recentPost(b);
     const oldTime = Date.parse(old.exported_at) / 1000, newTime = Date.parse(latest.exported_at) / 1000;
     if (now > oldTime && now > older) changes.push('可见作品更新');
-    const oldGap = Math.floor((oldTime - older) / 86400), newGap = Math.floor((newTime - Math.max(older, now)) / 86400);
+    const oldGap = Math.max(0, Math.floor((oldTime - older) / 86400)), newGap = Math.max(0, Math.floor((newTime - Math.max(older, now)) / 86400));
     if (older && oldGap > 30 && now > oldTime && newGap <= 30) changes.push('重新发布可见作品');
-    if (older && now && oldGap <= 30 && newGap > 30) changes.push('进入停更观察');
+    if (older && oldGap <= 30 && newGap > 30) changes.push('进入停更观察');
     if (older && older > now) changes.push('最新可见日期回退');
     if (a.works != null && b.works != null) {
       if (a.works < 20 && b.works >= 20) changes.push('列表作品数升至20部以上');

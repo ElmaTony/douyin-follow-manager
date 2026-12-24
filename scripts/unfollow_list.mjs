@@ -100,6 +100,8 @@ export function syncKeepEntries(entries, { dataDir = 'data' } = {}) {
     }
   }
   const touched = new Set();
+  const countedAdded = new Set();
+  const countedUpdated = new Set();
   let added = 0;
   let updated = 0;
   const now = new Date().toISOString();
@@ -113,9 +115,13 @@ export function syncKeepEntries(entries, { dataDir = 'data' } = {}) {
       let changed = false;
       if (nickname && existing.nickname !== nickname) { existing.nickname = nickname; changed = true; }
       if (douyin_id && existing.douyin_id !== douyin_id) { existing.douyin_id = douyin_id; changed = true; }
-      if (changed && !touched.has(sec)) updated++;
+      if (changed && !countedAdded.has(sec) && !countedUpdated.has(sec)) {
+        countedUpdated.add(sec);
+        updated++;
+      }
     } else {
       bySec.set(sec, { sec_uid: sec, nickname, douyin_id, added_at: now });
+      countedAdded.add(sec);
       added++;
     }
     touched.add(sec);

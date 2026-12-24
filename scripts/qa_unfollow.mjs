@@ -165,6 +165,8 @@ try {
   const recovered=await reopened.evaluate(()=>guanxuUnfollow('status'));
   assert.deepEqual(recovered.rows.map(d=>d.code),['absent','unstarted']);
   assert.equal(recovered.running,false);
+  assert.ok(Number.isInteger(recovered.jobVersion) && recovered.jobVersion>=1,'status 应返回整数 jobVersion');
+  assert.ok(Number.isInteger(recovered.receiptsVersion) && recovered.receiptsVersion>=1,'status 应返回整数 receiptsVersion');
   await reopened.locator('#queueConfirm').click();
   assert.deepEqual(await reopened.evaluate(()=>previewRows.map(d=>d.sec_uid)),['sample-c']);
   await context.close();

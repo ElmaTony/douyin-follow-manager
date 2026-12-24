@@ -1248,3 +1248,102 @@ test('accept-refollow 同步重建已有画廊；损坏 JSON 防御、transfer �
   const overview = JSON.parse(statusRes.stdout);
   assert.ok(!overview.warnings.some((w) => w.includes('作品采集结果')), '毫秒格式差异不应误报未完成采集进度');
 });
+
+test('v0.6.0 契约收敛、小号5次失败挂起、Toast即时捕获、相对路径与偶发补采', async () => {
+  const { isLedgerHeld, isLedgerRetryable, isValidBinding, isValidSnapshot, isValidSecUid } = await import('./core.mjs');
+  assert.equal(isValidSnapshot({ exported_at: '2026-06-01T00:00:00Z', accounts: {} }), true);
+  assert.equal(isValidSnapshot({ exported_at: 'bad', accounts: {} }), false);
+  assert.equal(isValidSnapshot({ exported_at: '2026-06-01T00:00:00Z', accounts: [] }), false);
+  assert.equal(isValidBinding({ sec_uid: 's1', short_id: '123' }), true);
+  assert.equal(isValidBinding({ sec_uid: '  ', short_id: '123' }), false);
+  assert.equal(isValidSecUid('MS4wLjAB_123-x'), true);
+  assert.equal(isValidSecUid('bad/id'), false);
+  assert.equal(isLedgerHeld({ main_follow: 'done', alt_unfollow: 'skip_unknown' }), true);
+  assert.equal(isLedgerRetryable({ main_follow: 'done', alt_unfollow: 'skip_unknown' }), true);
+
+  // 小号连续 5 次取关失败转 skip_unknown 挂起，且可被 reset-held 复位；5 次大号失败不破坏原有手工备注
+  reset();
+  write('ledger.json', [
+    { idx: 1, sec_uid: sec, douyin_id: 'abc', nickname: '测试', main_follow: 'done', alt_unfollow: 'unfollow_fail', alt_fail_count: 4, note: '手工备注A' },
+  ]);
+  assert.equal(run('transfer', { allowClick: true, main: 1, alt: [1, 1] }).status, 0);
+  const altHeldRow = JSON.parse(read('ledger.json'))[0];
+  assert.equal(altHeldRow.alt_unfollow, 'skip_unknown');
+  assert.match(altHeldRow.note, /手工备注A/);
+  assert.match(altHeldRow.note, /小号取关重试5次仍失败/);
+  assert.equal(run('run', {}, ['reset-held']).status, 0);
+  const afterAltReset = JSON.parse(read('ledger.json'))[0];
+  assert.equal(afterAltReset.alt_unfollow, '');
+  assert.equal(afterAltReset.alt_fail_count, 0);
+  assert.equal(afterAltReset.note, '');
+
+  reset();
+  write('ledger.json', [
+    { idx: 1, sec_uid: sec, douyin_id: 'abc', nickname: '测试', main_follow: 'follow_fail', fail_count: 4, note: '关注复查未变(第4次, 继续下一个); 保留手工备注B' },
+  ]);
+  assert.equal(run('transfer', { allowClick: true, main: 0 }).status, 0);
+  const fail5Row = JSON.parse(read('ledger.json'))[0];
+  assert.equal(fail5Row.main_follow, 'skip_unknown');
+  assert.match(fail5Row.note, /保留手工备注B/);
+  assert.ok(fail5Row.note.includes('; 保留手工备注B'));
+
+  // syncKeepEntries 同批先不变后更新仍计数并落盘
+  reset();
+  const { syncKeepEntries } = await import('./unfollow_list.mjs');
+  const tmpKeepDir = fs.mkdtempSync(path.join(os.tmpdir(), 'guanxu-keep-'));
+  try {
+    fs.writeFileSync(path.join(tmpKeepDir, 'user_keep_list.json'), JSON.stringify({
+      keeps: [{ sec_uid: 'same-k', nickname: '原名', douyin_id: 'k1' }],
+    }));
+    const stats = syncKeepEntries([
+      { sec_uid: 'same-k', nickname: '原名', douyin_id: 'k1' },
+      { sec_uid: 'same-k', nickname: '新名', douyin_id: 'k1' },
+    ], { dataDir: tmpKeepDir });
+    assert.equal(stats.updated, 1);
+    const savedKeeps = JSON.parse(fs.readFileSync(path.join(tmpKeepDir, 'user_keep_list.json'), 'utf8'));
+    assert.equal(savedKeeps.keeps[0].nickname, '新名');
+  } finally {
+    fs.rmSync(tmpKeepDir, { recursive: true, force: true });
+  }
+
+  // run.mjs 支持在子目录中使用 --list <相对路径>
+  reset();
+  const subDir = path.join(fixture, 'subdir');
+  fs.mkdirSync(subDir, { recursive: true });
+  fs.writeFileSync(path.join(subDir, 'rel.csv'), `昵称,抖音号,sec_uid\n相对甲,rel1,${sec}\n`);
+  const relRes = spawnSync(process.execPath, [path.join(fixture, 'scripts/run.mjs'), 'preview', '--list', 'rel.csv'], {
+    cwd: subDir, env: { ...process.env, QA_SCENE: '{}' }, encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(relRes.status, 0, relRes.stderr);
+  assert.match(relRes.stdout, /相对甲/);
+
+  // compare_snapshots 隐藏作品后仍能识别「进入停更观察」
+  reset();
+  write('snapshot_previous.json', { exported_at: '2026-06-01T00:00:00Z', accounts: { u1: { nickname: '甲', douyin_id: 'd1', works: 2, times: [Date.parse('2026-05-25T00:00:00Z') / 1000] } } });
+  write('snapshot_latest.json', { exported_at: '2026-07-05T00:00:00Z', accounts: { u1: { nickname: '甲', douyin_id: 'd1', works: 0, times: [] } } });
+  const cmpRes = run('compare_snapshots', {});
+  assert.equal(cmpRes.status, 0, cmpRes.stderr);
+  assert.match(cmpRes.stdout, /进入停更观察 1/);
+
+  // gallery_preset_keep.json 为非数组对象时画廊生成不崩溃
+  reset();
+  write('snapshot_latest.json', { exported_at: '2026-06-01T00:00:00Z', accounts: { u1: { sec_uid: 'u1', nickname: '甲', douyin_id: 'd1', works: 1, n_visible: 0, times: [] } } });
+  write('ban_latest.json', [{ sec_uid: 'u1', status: 'normal', works_fresh: 1, secret: 0 }]);
+  write('suspects_latest.json', []);
+  write('gallery_preset_keep.json', '{}');
+  assert.equal(run('gen_review_gallery', {}).status, 0);
+  assert.deepEqual(galleryPayload(read('review_gallery.html')).presetKeep, []);
+
+  // status.mjs 对绑定文件损坏和 .profile-progress.json 毫秒时间戳差异容错匹配
+  reset();
+  write('account.main.json', { sec_uid: 'only-sec' });
+  const workIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  write('.snapshot-progress.json', { exported_at: workIso, accounts: { a: { fetch: 'ok' }, b: { fetch: 'pending' } } });
+  write('.profile-progress.json', { exported_at: workIso.replace('.000Z', 'Z'), total: 2, records: { a: {} } });
+  const stRes = spawnSync(process.execPath, ['desktop/status.mjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
+  assert.equal(stRes.status, 0, stRes.stderr);
+  const st = JSON.parse(stRes.stdout);
+  assert.equal(st.mainOwner, null);
+  assert.ok(st.warnings.some((w) => w.includes('大号绑定读取失败')));
+  assert.ok(st.warnings.some((w) => w.includes('主页已核验 1 / 2 位')));
+});

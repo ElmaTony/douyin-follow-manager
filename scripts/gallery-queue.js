@@ -1,5 +1,6 @@
 let queueJob={running:false,rows:[],message:''}, queueMode='preview', previewRows=[], retryScope=false;
 let requesting=false, openingQueue=false, statusRequest=null;
+let lastJobVersion=null, lastReceiptsVersion=null, pollTimer=null;
 const onlineQueue=typeof window.guanxuUnfollow==='function';
 const deferredKey='guanxu:queue-defer:'+new URL('.',location.href).href+':';
 const unresolved=code=>['failed','unverified','unstarted'].includes(code);
@@ -102,15 +103,26 @@ function pollQueue() {
   if (!onlineQueue) return;
   if (statusRequest) return statusRequest;
   statusRequest=window.guanxuUnfollow('status').then(data=>{
-    const {receipts:fresh,...job}=data;
-    const changed=JSON.stringify(receipts)!==JSON.stringify(fresh);
-    const progress=JSON.stringify(queueJob)!==JSON.stringify(job);
+    const {receipts:fresh,jobVersion,receiptsVersion,...job}=data;
+    const hasVersions=Number.isInteger(jobVersion) && Number.isInteger(receiptsVersion);
+    const changed=hasVersions ? receiptsVersion!==lastReceiptsVersion : JSON.stringify(receipts)!==JSON.stringify(fresh);
+    const progress=hasVersions ? jobVersion!==lastJobVersion : JSON.stringify(queueJob)!==JSON.stringify(job);
+    if (hasVersions) { lastJobVersion=jobVersion; lastReceiptsVersion=receiptsVersion; }
     receipts=fresh; queueJob=job;
     if (changed) refreshDecisions('receipt'); else if (progress) updateQueueButton();
     if ($('queue').open && (queueMode==='result' || job.running) && (progress || changed)) showQueueResult();
   }).catch(()=>{ if ($('queue').open) $('queueMessage').textContent='无法读取处理进度，请检查工作台连接。'; })
     .finally(()=>{ statusRequest=null; });
   return statusRequest;
+}
+function scheduleQueuePoll() {
+  clearTimeout(pollTimer);
+  if (!onlineQueue) return;
+  const interval=(queueJob.running || $('queue').open) ? 1200 : document.hidden ? 5000 : 2500;
+  pollTimer=setTimeout(async()=>{
+    if (!document.hidden || queueJob.running) await pollQueue();
+    scheduleQueuePoll();
+  },interval);
 }
 $('openQueue').onclick=async()=>{
   if (requesting || openingQueue) return;
@@ -130,7 +142,7 @@ function rememberChoice(box) {
   } catch {}
 }
 $('queueRows').addEventListener('change',event=>{
-  if (queueMode!=='preview') return;
+  if (queueMode!=='preview' || requesting) return;
   rememberChoice(event.target);
   countSelected();
 });
@@ -196,6 +208,6 @@ $('queuePrevious').onclick=()=>{ if (requesting) return; if (queueMode==='result
 $('queueClose').onclick=$('queueReturn').onclick=()=>$('queue').close();
 if (onlineQueue) {
   void pollQueue();
-  setInterval(()=>{ if (!document.hidden) void pollQueue(); },1800);
-  document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void pollQueue(); });
+  scheduleQueuePoll();
+  document.addEventListener('visibilitychange',()=>{ if (!document.hidden) { void pollQueue(); scheduleQueuePoll(); } });
 }

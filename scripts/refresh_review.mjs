@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { galleryPayload, readJson, renameWithRetry } from './core.mjs';
+import { galleryPayload, isPlainObject, isValidSnapshot, readJson, renameWithRetry } from './core.mjs';
 import { initialize } from './local-state.mjs';
 import { syncRegistryFromFollowings } from './update_registry.mjs';
 
@@ -40,7 +40,7 @@ function publish() {
     const progress = path.join(data,name);
     if (readJson(progress)?.exported_at === publishedAt) fs.rmSync(progress,{force:true});
   }
-  if (publishedSnap?.accounts && typeof publishedSnap.accounts === 'object' && !Array.isArray(publishedSnap.accounts) && fs.existsSync(path.join(data, 'unfollow_registry.json'))) {
+  if (isPlainObject(publishedSnap?.accounts) && fs.existsSync(path.join(data, 'unfollow_registry.json'))) {
     try {
       const regStats = syncRegistryFromFollowings(Object.values(publishedSnap.accounts), { dataDir: data });
       if (regStats.alertCount > 0) console.log(`[WARN] 已联动更新取关登记表，发现 ${regStats.alertCount} 位已登记博主重新出现在大号关注中。`);
@@ -59,7 +59,7 @@ if (fs.existsSync(ready)) {
   try {
     fs.mkdirSync(staged);
     const previous = readJson(path.join(data,'snapshot_latest.json'));
-    const hasValidPrevious = Boolean(previous?.accounts && typeof previous.accounts === 'object' && !Array.isArray(previous.accounts) && Number.isFinite(Date.parse(previous.exported_at)));
+    const hasValidPrevious = isValidSnapshot(previous);
     if (hasValidPrevious) fs.writeFileSync(path.join(staged,'snapshot_previous.json'),JSON.stringify(previous));
     for (const file of ['data/ledger.json','data/user_keep_list.json','data/review_pending.json','data/unfollow_registry.json','data/gallery_preset_keep.json']) {
       if (!fs.existsSync(path.join(root,file))) continue;

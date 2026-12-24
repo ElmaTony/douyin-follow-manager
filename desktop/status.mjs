@@ -1,18 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { galleryPayload, isLedgerDone, isLedgerHeld, isLedgerPending, isLedgerRetryable } from '../scripts/core.mjs';
+import { galleryPayload, isLedgerDone, isLedgerHeld, isLedgerPending, isLedgerRetryable, isPlainObject, isValidBinding, isValidSnapshot } from '../scripts/core.mjs';
 
 import { binding, dataDir, initialize } from '../scripts/local-state.mjs';
 
 initialize();
 const warnings = [];
-const formatOwner = (b) => {
-  if (!b?.short_id) return null;
+const formatOwner = (role) => {
+  const b = binding(role);
+  if (b === null) return null;
+  if (!isValidBinding(b)) throw new Error('绑定文件损坏或缺少账号标识');
   const id = b.douyin_id || b.short_id;
   return b.nickname ? `${b.nickname} (${id})` : id;
 };
-const mainOwner = read('大号绑定', () => formatOwner(binding('main')));
-const altOwner = read('小号绑定', () => formatOwner(binding('alt')));
+const mainOwner = read('大号绑定', () => formatOwner('main'));
+const altOwner = read('小号绑定', () => formatOwner('alt'));
 if (!mainOwner && !fs.existsSync(path.join(dataDir, 'account.main.json'))) {
   warnings.push('首次使用请按 README 的「快速开始」或点击「登录 / 绑定大号」完成绑定。');
 }
@@ -33,7 +35,7 @@ const ledger = read('迁移台账', () => {
 });
 const snapshot = !fs.existsSync(path.join(dir,'snapshot_latest.json')) ? null : read('关注快照', () => {
   const s = json('snapshot_latest.json');
-  if (!s || typeof s !== 'object' || Array.isArray(s) || !Number.isFinite(Date.parse(s.exported_at)) || !s.accounts || typeof s.accounts !== 'object' || Array.isArray(s.accounts)) {
+  if (!isValidSnapshot(s)) {
     throw new Error('快照格式错误');
   }
   const date = new Date(s.exported_at);
@@ -41,15 +43,18 @@ const snapshot = !fs.existsSync(path.join(dir,'snapshot_latest.json')) ? null : 
 });
 if (fs.existsSync(path.join(dir,'.snapshot-progress.json'))) read('采集进度', () => {
   const work = json('.snapshot-progress.json');
-  const workTime = Date.parse(work.exported_at);
+  const workTime = Date.parse(work?.exported_at);
   const age = Date.now() - workTime;
   if ((snapshot && workTime === Date.parse(snapshot.date)) || !(age >= 0 && age <= 6*3600000)) return;
-  const rows = Object.values(work.accounts || {});
-  const parts = ['本轮已保存 '+rows.filter(a=>a.fetch==='ok').length+' / '+rows.length+' 位博主的作品采集结果'];
+  if (!isPlainObject(work.accounts)) throw new Error('采集进度格式错误');
+  const rows = Object.values(work.accounts);
+  const parts = ['本轮已保存 '+rows.filter(a=>a?.fetch==='ok').length+' / '+rows.length+' 位博主的作品采集结果'];
   if (fs.existsSync(path.join(dir,'.profile-progress.json'))) {
-    const check = json('.profile-progress.json');
-    if (check.exported_at === work.exported_at)
-      parts.push('主页已核验 '+Object.keys(check.records || {}).length+(check.total ? ' / '+check.total : '')+' 位');
+    try {
+      const check = json('.profile-progress.json');
+      if (isPlainObject(check) && Date.parse(check.exported_at) === workTime && isPlainObject(check.records))
+        parts.push('主页已核验 '+Object.keys(check.records).length+(check.total ? ' / '+check.total : '')+' 位');
+    } catch { }
   }
   warnings.push(parts.join('，')+'。');
 });
@@ -57,8 +62,7 @@ let canCompare = false;
 if (snapshot && !pending && fs.existsSync(path.join(dir,'snapshot_previous.json'))) {
   canCompare = Boolean(read('上次快照',()=>{
     const previous = json('snapshot_previous.json');
-    return previous?.accounts && !Array.isArray(previous.accounts) && typeof previous.accounts === 'object' &&
-      Date.parse(previous.exported_at) < Date.parse(snapshot.date);
+    return isValidSnapshot(previous) && Date.parse(previous.exported_at) < Date.parse(snapshot.date);
   }));
 }
 function readGalleryCount(filePath) {

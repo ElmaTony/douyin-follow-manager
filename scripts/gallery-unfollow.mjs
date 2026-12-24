@@ -47,7 +47,7 @@ function restoreBatch() {
   for (const row of batch.rows) {
     if (row.code==='waiting') Object.assign(row,{code:'unstarted',detail:'中断前尚未开始'});
     if (row.code!=='working') continue;
-    const receipt=entries[row.sec];
+    const receipt=Object.hasOwn(entries,row.sec) ? entries[row.sec] : null;
     if (receipt?.review_revision===row.rev && Date.parse(receipt.verified_at)>=Date.parse(batch.startedAt)) {
       Object.assign(row,{code:'absent',detail:'已核实未关注，登记已找回'});
     } else Object.assign(row,{code:'unverified',detail:'上次核对中断，须在线复核'});
@@ -63,7 +63,8 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
   const allowed = new Set(paths.map(p=>normalizeFileUrl(pathToFileURL(path.resolve(p)).href)));
   let job=restoreBatch(), snapshotSignature, snapshotAtOnDisk;
   let registrySignature = null, cachedReceipts = {};
-  const checkpoint=()=>writeJson(lastBatchFile,job);
+  let jobVersion = 1, receiptsVersion = 1;
+  const checkpoint=()=>{ jobVersion++; writeJson(lastBatchFile,job); };
   function snapshotMatches(stamp) {
     const file='data/snapshot_latest.json';
     if (!fs.existsSync(file)) return false;
@@ -99,18 +100,22 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
   function receipts() {
     const file='data/unfollow_registry.json';
     if (!fs.existsSync(file)) {
-      registrySignature=null;
-      cachedReceipts={};
+      if (registrySignature !== null) {
+        registrySignature=null;
+        cachedReceipts={};
+        receiptsVersion++;
+      }
       return cachedReceipts;
     }
     try {
       const st=fs.statSync(file,{bigint:true});
       const sig=[st.ino,st.size,st.mtimeNs,st.ctimeNs].join(':');
       if (sig===registrySignature) return cachedReceipts;
-      const fresh=Object.fromEntries(Object.entries(readRegistry().entries).filter(([,e])=>e.verified_at)
+      const fresh=Object.fromEntries(Object.entries(readRegistry().entries).filter(([,e])=>e?.verified_at)
         .map(([id,e])=>[id,{at:e.verified_at,rev:e.review_revision}]));
       registrySignature=sig;
       cachedReceipts=fresh;
+      receiptsVersion++;
       return cachedReceipts;
     } catch (err) {
       registrySignature=null;
@@ -140,7 +145,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
         }
       }
     } catch(error) {
-      job.message=/验证|大号身份异常|无法确认目标账号|快照已更新|后台处理页|画廊已关闭/.test(error.message) ? error.message.split('\n')[0].slice(0,90) : '处理已中断，请检查网络和大号登录后重试';
+      job.message=/验证|大号身份异常|无法确认目标账号|快照已更新|后台处理页|画廊已关闭|登记表|保护名单|核验文件/.test(error.message) ? error.message.split('\n')[0].slice(0,90) : '处理已中断，请检查网络和大号登录后重试';
       for (const row of job.rows) {
         if (row.code==='working') Object.assign(row,{code:'unverified',detail:'本次处理未能核实'});
         if (row.code==='waiting') Object.assign(row,{code:'unstarted',detail:'尚未开始'});
@@ -156,7 +161,10 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
     const rawCaller=cleanUrl(frame.url());
     const caller=normalizeFileUrl(rawCaller);
     if (frame!==page.mainFrame() || !allowed.has(caller)) throw new Error('请从关序工作台打开画廊');
-    if (action==='status') return {...job,receipts:receipts()};
+    if (action==='status') {
+      const currentReceipts = receipts();
+      return {...job,receipts:currentReceipts,jobVersion,receiptsVersion};
+    }
     if (action!=='start' || starting || job.running) throw new Error('已有取关任务，请查看进度');
     starting=true;
     try {
@@ -169,7 +177,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
       const marks=await currentMarks(page,input.stamp,ids);
       const locked=protectedAccounts(), verified=receipts();
       const items=selected.map(({sec,rev},i)=>{
-        const author=eligible.get(sec),receipt=verified[sec];
+        const author=eligible.get(sec),receipt=Object.hasOwn(verified,sec)?verified[sec]:null;
         if (!author || !normText(author.nickname) || !String(author.douyin_id || '').trim() || locked.has(sec) || !rev || marks[i]!==rev ||
             (receipt && (Date.parse(receipt.at)>=Date.parse(input.stamp) || receipt.rev===rev)))
           throw new Error('名单或标记已变化，请重新核对');
@@ -179,6 +187,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
         rows:items.map(d=>({sec:d.sec_uid,name:d.nickname,id:d.douyin_id,rev:d.rev,code:'waiting',detail:''}))};
       writeJson(lastBatchFile,next);
       job=next;
+      jobVersion++;
       void run(page,input.stamp,items);
       return {accepted:true};
     } finally { starting=false; }

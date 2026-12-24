@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readJson } from './core.mjs';
+import { isValidSnapshot, readJson } from './core.mjs';
 import { attachGalleryUnfollow } from './gallery-unfollow.mjs';
 import { templateTag } from './gallery.mjs';
 import { attachProfileTab } from './profile-tab.mjs';
@@ -25,15 +25,7 @@ const targets = (selected ? [files.get(selected)] : [...files.values()]).map(nam
 if (!selected) targets.push('https://www.douyin.com/');
 // Upgrade generated pages in place so existing bookmarks and review decisions still work.
 const snap = readJson(path.join(DATA, 'snapshot_latest.json'));
-const hasValidSnapshot = Boolean(
-  snap &&
-    typeof snap === 'object' &&
-    !Array.isArray(snap) &&
-    Number.isFinite(Date.parse(snap.exported_at)) &&
-    snap.accounts &&
-    typeof snap.accounts === 'object' &&
-    !Array.isArray(snap.accounts)
-);
+const hasValidSnapshot = isValidSnapshot(snap);
 const commonDeps = [
   'snapshot_latest.json',
   'snapshot_previous.json',

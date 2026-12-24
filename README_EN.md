@@ -4,7 +4,7 @@
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
   <p><strong>Safely review, organize and transfer your own Douyin follows on Windows.</strong></p>
   <p>Collect destination snapshots and recent posts, triage low-activity, inactive or renamed accounts across three galleries, unfollow directly in-gallery or run two-account incremental transfers.</p>
-  <p><a href="#download">Download v0.5.8</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="#license">License</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
+  <p><a href="#download">Download v0.6.0</a> · <a href="#quick-start">Quick start</a> · <a href="#workflows">Workflows</a> · <a href="#safety--data-integrity">Safety &amp; data integrity</a> · <a href="#faq">FAQ</a> · <a href="#license">License</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/ElmaTony/douyin-follow-manager/issues">Issues</a></p>
   <img src="assets/dashboard.png" width="840" alt="Dashboard with a fictional follow snapshot and three review galleries">
   <p><sub>All accounts, counts and migration results shown here are fictional. The application interface is in Chinese.</sub></p>
 </div>
@@ -13,7 +13,7 @@
 
 | Platform | Package | Requirements |
 | --- | --- | --- |
-| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.8/douyin-follow-manager-0.5.8-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.5.8/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
+| Windows x64 | [Windows ZIP](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.6.0/douyin-follow-manager-0.6.0-windows-x64.zip) · [SHA-256 checksums](https://github.com/ElmaTony/douyin-follow-manager/releases/download/v0.6.0/SHA256SUMS.txt) | Windows 10/11 x64, Node.js 20+, Google Chrome and .NET Framework 4.8 with WPF |
 
 Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe` desktop app, all Node.js scripts and the Playwright Core dependency. Source archives and previous releases are available on the [Releases page](https://github.com/ElmaTony/douyin-follow-manager/releases).
 
@@ -22,8 +22,8 @@ Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe
 | View | What it does |
 | --- | --- |
 | **Dashboard** | Shows the latest destination snapshot timestamp and count, migration progress, held entries, unfollow register count, self-check summary and re-follow alerts; supports three-mode theme switching (system / light paper / dark pine-soot) with persistence. |
-| **Review galleries** | Generates three local HTML galleries: low posts (&lt; 20), inactive (&gt; 30 days) and name/caption-topic shifts, with synchronized three-mode themes, a cover lightbox, cross-gallery sync and in-gallery unfollow execution. |
-| **Migration ledger** | Search accounts by nickname, Douyin ID, status label or note, filter pending work and reset retryable held rows in one click. |
+| **Review galleries** | Generates three local HTML galleries: low posts (&lt; 20), inactive (&gt; 30 days) and name/caption-topic shifts, with synchronized three-mode themes, single-hand lightbox shortcuts (`K`/`U`/`S`/`Z`/`0`/`+`/`-`), `/` multi-term search, back-to-top button and in-gallery unfollow execution. |
+| **Migration ledger** | Filter accounts in place by ID, nickname, Douyin ID, status label or note with a status dropdown (all / pending / held &amp; errors / completed), `Ctrl+F` search and `F5` refresh shortcuts, and reset retryable held rows in one click. |
 | **Account actions** | Preview, verify, batch-unfollow or import keep decisions from TXT/TSV/CSV lists, sign in or bind accounts directly in the browser, run two-account incremental transfers, and refresh or acknowledge the unfollow register. |
 | **Task log** | Stream live task output, warnings, failure details and diagnostic reports, with safe cancellation for running tasks and browsers. |
 
@@ -44,9 +44,9 @@ Extract the entire ZIP to a writable folder. It bundles the compiled `关序.exe
 
 ### Gallery review &amp; batch unfollows
 
-- **Multi-criteria filtering**: Combine **只看本轮变化** (changes since the previous snapshot), **多画廊命中**, **未标记 · 无封面**, work-count buckets (`0`, `1–5`, `6–19`), completed-day inactivity tiers (`31–90`, `91–180`, `181+`, or pending activity) and rename/topic-shift filters. Sort by default grouping, longest inactivity or follower count, and search across current/former nicknames, Douyin IDs and post captions.
+- **Multi-criteria filtering**: Combine **只看本轮变化** (changes since the previous snapshot), **多画廊命中**, **未标记 · 无封面**, work-count buckets (`0`, `1–5`, `6–19`), completed-day inactivity tiers (`31–90`, `91–180`, `181+`, or pending activity) and rename/topic-shift filters. Sort by default grouping, longest inactivity or follower count, jump to search with `/`, use space-separated multi-term search across current/former nicknames, Douyin IDs and captions (IME-friendly), and return with the floating back-to-top button.
 - **Cross-gallery sync &amp; position memory**: Decisions, undo history (up to 50 edits per tab per snapshot) and profile delivery states stay synchronized across all three galleries. Jumping to another gallery for a specific author preserves a return breadcrumb and restores your previous scroll position.
-- **Continuous lightbox review**: Zoom with the mouse wheel, pan while zoomed, open original video/note links, skip an author temporarily without marking, or undo and jump back to the exact work. Marking automatically advances to the next unmarked author with a cover.
+- **Continuous lightbox review**: Zoom with the mouse wheel, pan while zoomed, open original video/note links, skip an author temporarily without marking, or undo and jump back to the exact work. Supports single-hand shortcuts (`K` keep, `U` unfollow, `S` skip, `Z` undo, `0` reset zoom, `+`/`-` zoom). Marking automatically advances to the next unmarked author with a cover.
 - **Profile browsing &amp; exports**: Open 1 or 5 profiles per batch; desktop-launched galleries can enable **复用主页标签页** to reuse one profile tab (Ctrl-click or middle-click opens a separate comparison tab). Click **对比上次快照** on the dashboard to export `data/snapshot_changes.csv`, or copy/download 4-column decision lists by scope (**当前结果**, **整个画廊** or **三个画廊已标记**).
 - **In-gallery &amp; file-based unfollows**: Unchecking an author in the confirmation dialog defers them for the same snapshot and decision; unresolved items can be retried individually, while verified unfollows go straight into the local register. Existing TXT/TSV/CSV files can also be imported under **账号操作 → 从文件取关** (local preview → dry-run check → confirmed execution, with automatic skipping of already-completed rows when running the same file in `--limit` batches).
 

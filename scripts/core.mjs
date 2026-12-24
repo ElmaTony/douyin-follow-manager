@@ -87,18 +87,49 @@ export const escReportCsv = (v) => {
 export const reportCsvText = (cols, rows, bom = true) =>
   (bom ? '\uFEFF' : '') + [cols.map(escReportCsv).join(','), ...rows.map((r) => r.map(escReportCsv).join(','))].join('\r\n');
 
+export const isPlainObject = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+export const isValidSnapshot = (snap) =>
+  Boolean(isPlainObject(snap) && Number.isFinite(Date.parse(snap.exported_at)) && isPlainObject(snap.accounts));
+export const isValidBinding = (b) =>
+  Boolean(isPlainObject(b) && typeof b.sec_uid === 'string' && b.sec_uid.trim() && typeof b.short_id === 'string' && b.short_id.trim());
+export const isValidSecUid = (sec) => typeof sec === 'string' && /^[\w-]+$/.test(sec);
+
+export function readValidArray(file, label = file) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`${label} 缺失或解析失败`);
+  }
+  if (!Array.isArray(data)) throw new Error(`${label} 格式错误`);
+  return data;
+}
+
+export function readValidObject(file, field = null, label = file) {
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`${label} 缺失或解析失败`);
+  }
+  if (!isPlainObject(data)) throw new Error(`${label} 格式错误`);
+  if (field != null && !isPlainObject(data[field])) throw new Error(`${label} 格式错误`);
+  return data;
+}
+
 export const isFollowingStatus = (s) => s === 1 || s === 2;
 export const RETRYABLE_HELD_MAIN = ['skip_unknown', 'id_check_fail'];
+export const RETRYABLE_HELD_ALT = ['skip_id_fail', 'skip_unknown'];
 export const HELD_MAIN = ['skip_restricted', 'skip_protected', ...RETRYABLE_HELD_MAIN];
 export const isLedgerDone = (r) =>
   r?.alt_unfollow === 'done' ||
   ((r?.main_follow === 'done' || r?.main_follow === 'already') && r?.alt_unfollow === 'skip_not_following');
 export const isLedgerHeld = (r) =>
-  !isLedgerDone(r) && (HELD_MAIN.includes(r?.main_follow) || r?.alt_unfollow === 'skip_id_fail');
+  !isLedgerDone(r) && (HELD_MAIN.includes(r?.main_follow) || RETRYABLE_HELD_ALT.includes(r?.alt_unfollow));
 export const isLedgerRetryable = (r) =>
   !isLedgerDone(r) &&
   (RETRYABLE_HELD_MAIN.includes(r?.main_follow) ||
-    r?.alt_unfollow === 'skip_id_fail' ||
+    RETRYABLE_HELD_ALT.includes(r?.alt_unfollow) ||
     ['follow_fail', 'risk_paused'].includes(r?.main_follow) ||
     ['unfollow_fail', 'risk_paused'].includes(r?.alt_unfollow) ||
     (!isLedgerHeld(r) && ((r?.fail_count || 0) > 0 || (r?.alt_fail_count || 0) > 0)));

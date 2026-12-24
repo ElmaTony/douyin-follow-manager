@@ -113,16 +113,21 @@ namespace FollowDesk {
             string hit = cachedNode;
             if (!String.IsNullOrEmpty(hit) && File.Exists(hit)) return hit;
             bool foundLegacy = false;
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var dir in CandidateDirs()) {
                 if (String.IsNullOrWhiteSpace(dir)) continue;
                 string d = dir.Trim().Trim('"');
                 try {
                     if (!Path.IsPathRooted(d)) continue;
-                    var file = Path.Combine(d, "node.exe");
+                    string fullDir = Path.GetFullPath(d).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    if (!visited.Add(fullDir)) continue;
+                    var file = Path.Combine(fullDir, "node.exe");
                     if (!File.Exists(file)) continue;
                     if (IsSupportedNode(file)) { cachedNode = file; return file; }
                     foundLegacy = true;
                 } catch (ArgumentException) { continue; }
+                catch (NotSupportedException) { continue; }
+                catch (PathTooLongException) { continue; }
             }
             if (foundLegacy) throw new InvalidOperationException("检测到旧版 Node.js，关序需要 Node.js 20 或更高版本。");
             throw new FileNotFoundException("找不到 Node.js。请检查本机的 Node.js 安装和 PATH。");

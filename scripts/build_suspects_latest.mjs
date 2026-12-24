@@ -1,13 +1,13 @@
 /** Compare independently collected snapshots and flag changes for manual review. */
 import { topicChange } from './topic-change.mjs';
-import { readJson, writeJson } from './core.mjs';
+import { isPlainObject, readJson, writeJson } from './core.mjs';
 
 const snap = readJson('data/snapshot_latest.json');
-if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !snap.accounts || typeof snap.accounts !== 'object' || Array.isArray(snap.accounts)) {
+if (!isPlainObject(snap) || !isPlainObject(snap.accounts)) {
   throw new Error('缺少或损坏关注快照');
 }
 const prevRaw = readJson('data/snapshot_previous.json')?.accounts;
-const previous = prevRaw && typeof prevRaw === 'object' && !Array.isArray(prevRaw) ? prevRaw : {};
+const previous = isPlainObject(prevRaw) ? prevRaw : {};
 const ledgerRaw = readJson('data/ledger.json');
 const ledger = Array.isArray(ledgerRaw) ? ledgerRaw : [];
 const originalNames = new Map();

@@ -4,18 +4,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './lib.mjs';
 import { isOwner, selfInfo } from './account-checks.mjs';
-import { readJson, shanghaiDate, writeJson } from './core.mjs';
+import { isPlainObject, readJson, shanghaiDate, writeJson } from './core.mjs';
 import { COMMON, fetchFollowingList } from './douyin-api.mjs';
 
 function validate(registry) {
-  if (!registry || !registry.entries || typeof registry.entries !== 'object' || Array.isArray(registry.entries)) {
+  if (!isPlainObject(registry) || !isPlainObject(registry.entries)) {
     throw new Error('登记表格式错误');
   }
 }
 
 export function readAndValidateRegistry(dataDir = 'data') {
   const out = path.join(dataDir, 'unfollow_registry.json');
-  const registry = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : { entries: {} };
+  let registry = { entries: {} };
+  if (fs.existsSync(out)) {
+    try {
+      registry = JSON.parse(fs.readFileSync(out, 'utf8'));
+    } catch {
+      throw new Error('登记表 unfollow_registry.json 解析失败或格式错误');
+    }
+  }
   validate(registry);
   return { out, registry };
 }
@@ -46,7 +53,7 @@ export function syncRegistryFromFollowings(followings, { dataDir = 'data', today
     const rows = JSON.parse(fs.readFileSync(history.get(date), 'utf8'));
     if (!Array.isArray(rows)) throw new Error('历史关注快照格式错误');
     if (date === today) existingToday = rows;
-    for (const u of rows) if (u.sec_uid) lastSeen.set(u.sec_uid, { u, date, next: dates[i + 1] || today });
+    for (const u of rows) if (u?.sec_uid) lastSeen.set(u.sec_uid, { u, date, next: dates[i + 1] || today });
   }
 
   const { registry } = readAndValidateRegistry(dataDir);

@@ -40,7 +40,7 @@ function register(item, code) {
   };
   registry.updated = now;
   if (Array.isArray(registry.refollow_alerts)) {
-    registry.refollow_alerts = registry.refollow_alerts.filter((x) => x.sec_uid !== item.sec_uid);
+    registry.refollow_alerts = registry.refollow_alerts.filter((x) => x?.sec_uid !== item.sec_uid);
   }
   writeJson(registryFile, registry);
 }
@@ -118,7 +118,8 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
   if (!(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
   await control.first().click({ timeout: 4000 });
   let confirmed = false;
-  for (let check = 0; check < 5; check++) {
+  let checksLeft = 5;
+  while (checksLeft-- > 0) {
     await sleep(1100);
     if ((await readStatus(page, item.sec_uid)).follow_status === 0) {
       await checkOwner(page);
@@ -144,6 +145,7 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
         if (!(await stillPending())) return { code: 'skipped', detail: '审阅标记已变化，已跳过' };
         await button.click({ timeout: 3000 });
         confirmed = true;
+        checksLeft = Math.max(checksLeft, 4);
       }
     }
   }

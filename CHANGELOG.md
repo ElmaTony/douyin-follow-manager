@@ -1,5 +1,45 @@
 # 更新记录 / Changelog
 
+## [v0.6.0](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.6.0) · 2026-12-25
+
+### 渐进式架构重构、全链路缺陷修复与性能体验升级
+
+- **渐进式架构重构（保留零外部构建链架构）**：
+  - **后端契约层收敛（SSOT）**：在 `scripts/core.mjs` 统一封装 `isPlainObject`、`isValidSnapshot`、`isValidBinding`、`isValidSecUid`、`readValidArray`、`readValidObject` 与小号可重试挂起枚举 `RETRYABLE_HELD_ALT`，消除 10 余个脚本间重复且口径易漂移的 JSON 结构校验。
+  - **桌面端模块化拆分与台账性能优化**：将主题色板、Win11 DWM 深浅沉浸式标题栏、宣纸与进度卡纹理绘制及 `ui_prefs.json` 持久化从 `desktop/Desk.cs` 独立拆出至 `desktop/Theme.cs`；迁移台账改为持久化 `ListCollectionView` 原地过滤，消除每次击键重建集合导致的卡顿及排序/选中状态丢失。
+  - **画廊前端性能优化**：在 `scripts/gallery-decisions.js` 为 `localStorage` 读取引入原始值比对解析缓存，消除重复 `JSON.parse`；在 `scripts/gallery-unfollow.mjs` 与 `scripts/gallery-queue.js` 引入 `jobVersion` / `receiptsVersion` 递增版本戳和自适应轮询间隔（运行/弹窗开启 1.2s、常规 2.5s、后台隐藏 5s），消除空闲高频序列化与轮询开销。
+- **全链路 BUG 修复**：
+  - `scripts/transfer.mjs`：修复大号点击关注后等待 3.5–5.5s 才抓取短时限制 Toast 导致漏检的时序缺陷（改为等待窗口内前置轮询抓拍）；修复大号连续 5 次关注失败备注用 `:` 拼接导致后续清理误删手工备注的缺陷；新增小号连续 5 次取关失败自动转 `skip_unknown` 挂起（防死循环阻塞）并纳入 `reset-held` 与 `finalize.mjs`；加固 `clickConfirm` 仅在最内层匹配弹窗内优先点击显式确认文案。
+  - `scripts/unfollow-action.mjs`：修复点击二次取关确认弹窗后剩余检查轮次不足导致误报失败的问题，并防御 `refollow_alerts` 空条目。
+  - `scripts/driver2.mjs`：改用基于 `import.meta.url` 的绝对路径，校验 `ledger.json` 为数组，并将固定 40 轮上限升级为随待处理数量自适应（最高 500 轮）。
+  - `scripts/unfollow_list.mjs`：修复 `syncKeepEntries` 中同批重复条目先不变后更新时的计数漏计与漏写盘缺陷。
+  - `scripts/run.mjs`：修复 `preview`/`unfollow` 使用 `--list`/`--state`/`--report` 标志形式（含 `=` 语法）时未基于调用者目录解析相对路径的问题；`reset-held` 同步支持小号 `skip_unknown`。
+  - `scripts/douyin-api.mjs` & `scripts/account-checks.mjs`：页面内 `fetch` 请求统一增加 20 秒 `AbortController` 超时保护（兼容简化测试环境）。
+  - `scripts/snapshot_main.mjs` & `scripts/scan_bans_latest.mjs`：修复续采毫秒时间戳差异比对与原型键安全访问；为少量偶发失败（快照 <=20、核验 <=10）增加尾声自动补采 1 次；补抓作品详情连续失败 8 次自动暂停并同步刷新 `times`/`covers`/`captions`/`aigc_n`/`n_visible`；严格校验 `suspects_latest.json`、`saved.records` 与非数组配置。
+  - `scripts/compare_snapshots.mjs`、`scripts/update_registry.mjs`、`scripts/gallery.mjs`、`scripts/gen_*_gallery.mjs`、`scripts/gallery-unfollow.mjs`、`desktop/status.mjs` & `desktop/TaskRunner.cs`：修复隐藏作品后漏判「进入停更观察」与负天数边界；加固登记表、处罚核验、嫌疑库、预设保留名单与 `review_pending.json` 的类型容错；`gallery-unfollow` 增加 `Object.hasOwn` 原型键防护与报错白名单；`status.mjs` 统一校验绑定文件并容错匹配 `.profile-progress.json` 毫秒时间戳；`TaskRunner.NodePath()` 对候选目录规范化去重避免重复拉起 `node.exe` 探测。
+- **桌面端与审阅画廊体验升级**：
+  - **审阅画廊**：灯箱新增单手快捷键 `K` 保留、`U` 取关、`S` 暂跳、`Z` 撤销、`0` 重置缩放与 `+`/`-` 缩放；新增 `/` 快捷聚焦搜索、空格分词多词组合搜索与中文输入法拼音组合防打断；新增右下角自适应回顶按钮；扩展跨页 `storage` 局部更新范围，并为 `undoDecision` 增加防并发重入保护。
+  - **WPF 桌面端**：补齐深浅双主题下 `ToolTip`、`ContextMenu`、`MenuItem`、`ComboBox`、`ComboBoxItem` 与 `DataGrid` 表头/滚动条交汇角的自定义模板；迁移台账新增状态筛选下拉（全部状态 / 仅待处理 / 受限与异常 / 已完成）并与「仅待处理」双向联动；新增 `Ctrl+F`（台账搜索）与 `F5`（刷新本地数据）快捷键；文件拖放拒绝文件夹输入；修正任务/画廊结束时的状态圆点时序。
+
+### English
+
+- **Incremental architectural refactoring (keeping the zero-build WPF + Node.js + offline gallery stack)**:
+  - **Shared backend data contracts (SSOT)**: Centralize `isPlainObject`, `isValidSnapshot`, `isValidBinding`, `isValidSecUid`, `readValidArray`, `readValidObject` and `RETRYABLE_HELD_ALT` in `scripts/core.mjs`, eliminating duplicated and drifting JSON shape checks across 10+ scripts.
+  - **Modular desktop theme & ledger view**: Extract theme palettes, Win11 DWM caption bars, paper/progress grain rendering and `ui_prefs.json` persistence from `desktop/Desk.cs` into `desktop/Theme.cs`; switch the migration ledger to a persistent `ListCollectionView` with in-place filtering so typing no longer rebuilds lists or resets sorting/selection.
+  - **Review gallery performance**: Cache raw `localStorage` strings in `scripts/gallery-decisions.js` to avoid redundant `JSON.parse` calls; add monotonically increasing `jobVersion`/`receiptsVersion` tokens in `scripts/gallery-unfollow.mjs` and adaptive polling intervals (1.2s active/open, 2.5s idle, 5s hidden) in `scripts/gallery-queue.js`.
+- **Full-stack bug fixes**:
+  - `scripts/transfer.mjs`: Sample short-lived restriction toasts within the initial post-click wait window instead of after 3.5–5.5s; join 5-retry failure notes with `; ` so manual notes are preserved when clearing `main` notes; hold source-side accounts as `skip_unknown` after 5 unfollow failures (supported by `reset-held` and `finalize.mjs`); scope `clickConfirm` to innermost matching dialogs and prefer explicit confirmation labels.
+  - `scripts/unfollow-action.mjs`: Ensure at least 4 post-confirmation polling rounds after clicking an unfollow confirmation modal and guard against null `refollow_alerts` entries.
+  - `scripts/driver2.mjs`: Resolve script/data paths relative to `import.meta.url`, validate `ledger.json` as an array and scale max rounds dynamically with pending volume (up to 500).
+  - `scripts/unfollow_list.mjs`: Track added and updated sets separately in `syncKeepEntries` so repeated entries that change later in the same batch still count and persist.
+  - `scripts/run.mjs`: Resolve relative paths for `--list`, `--state` and `--report` (including `=` form) against the caller's working directory and include alt `skip_unknown` in `reset-held`.
+  - `scripts/douyin-api.mjs` & `scripts/account-checks.mjs`: Add a safe 20-second `AbortController` timeout to in-page `fetch` calls when available.
+  - `scripts/snapshot_main.mjs` & `scripts/scan_bans_latest.mjs`: Compare parsed resume timestamps and guard own keys; add a single end-of-pass retry for small transient failures (`<=20` snapshot works, `<=10` profile checks); pause post-detail backfills after 8 consecutive errors while syncing `times`/`covers`/`captions`/`aigc_n`/`n_visible` on backfill success; validate `suspects_latest.json` and progress record shapes.
+  - `scripts/compare_snapshots.mjs`, `scripts/update_registry.mjs`, `scripts/gallery.mjs`, `scripts/gen_*_gallery.mjs`, `scripts/gallery-unfollow.mjs`, `desktop/status.mjs` & `desktop/TaskRunner.cs`: Detect newly inactive accounts even after posts become hidden and clamp negative day gaps; validate registry, ban, suspect, preset-keep and pending arrays safely; harden `gallery-unfollow` with `Object.hasOwn` checks and expanded error passthrough; validate bindings and match `.profile-progress.json` timestamps by parsed epoch in `status.mjs`; deduplicate normalized candidate Node.js directories in `TaskRunner.NodePath()`.
+- **Desktop & gallery UX upgrades**:
+  - **Review galleries**: Add single-hand lightbox shortcuts (`K` keep, `U` unfollow, `S` skip, `Z` undo, `0` reset zoom, `+`/`-` zoom), `/` quick search focus, space-separated multi-term search with IME composition deferral, floating back-to-top button, broader incremental cross-tab `storage` updates and re-entrancy guards on `undoDecision`.
+  - **WPF desktop**: Add dual-theme templates for `ToolTip`, `ContextMenu`, `MenuItem`, `ComboBox`, `ComboBoxItem` and `DataGrid` header/scrollbar corners; add a **StatusFilter** dropdown (`全部状态` / `仅待处理` / `受限与异常` / `已完成`) synced bidirectionally with **仅待处理**; add `Ctrl+F` (ledger search) and `F5` (refresh) shortcuts; reject directories on drag-and-drop; reset `busy`/`galleryOpen` flags before updating completion status dot colors.
+
 ## [v0.5.8](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.5.8) · 2026-12-24
 
 ### 全页面交互缺陷修复、双主题升级与后端健壮性加固

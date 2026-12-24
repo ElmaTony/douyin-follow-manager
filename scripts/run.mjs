@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isLedgerDone, isLedgerHeld, readJson, writeJson } from './core.mjs';
+import { isLedgerDone, isLedgerHeld, isPlainObject, isValidSnapshot, readJson, RETRYABLE_HELD_ALT, writeJson } from './core.mjs';
 import { acceptRefollows } from './update_registry.mjs';
 import { importKeepFromFile, readKeepList, removeKeepIds, syncKeepEntries } from './unfollow_list.mjs';
 
@@ -47,16 +47,7 @@ const suspectsStale = (dataDir) => {
 
 const syncExistingGalleries = (dataDir) => {
   const snap = readJson(path.join(dataDir, 'snapshot_latest.json'));
-  const validSnap = Boolean(
-    snap &&
-      typeof snap === 'object' &&
-      !Array.isArray(snap) &&
-      Number.isFinite(Date.parse(snap.exported_at)) &&
-      snap.accounts &&
-      typeof snap.accounts === 'object' &&
-      !Array.isArray(snap.accounts)
-  );
-  if (!validSnap) return;
+  if (!isValidSnapshot(snap)) return;
   const galleryScripts = [
     ['review_gallery.html', 'gen_review_gallery.mjs'],
     ['stale_gallery.html', 'gen_stale_gallery.mjs'],
@@ -118,9 +109,25 @@ switch (cmd) {
   }
   case 'preview':
   case 'unfollow': {
+    const pathFlags = new Set(['--list', '--state', '--report']);
     const hasListFlag = rest.some((a) => a === '--list' || a.startsWith('--list='));
     if (hasListFlag) {
-      run('batch_unfollow.mjs', [...rest, ...(cmd === 'preview' ? ['--preview'] : [])]);
+      const resolvedArgs = [];
+      for (let i = 0; i < rest.length; i++) {
+        const arg = rest[i];
+        if (pathFlags.has(arg) && rest[i + 1] && !rest[i + 1].startsWith('--')) {
+          resolvedArgs.push(arg, path.resolve(rest[++i]));
+        } else {
+          const eq = arg.indexOf('=');
+          const flag = eq > 0 ? arg.slice(0, eq) : '';
+          if (pathFlags.has(flag) && arg.slice(eq + 1)) {
+            resolvedArgs.push(`${flag}=${path.resolve(arg.slice(eq + 1))}`);
+          } else {
+            resolvedArgs.push(arg);
+          }
+        }
+      }
+      run('batch_unfollow.mjs', [...resolvedArgs, ...(cmd === 'preview' ? ['--preview'] : [])]);
       break;
     }
     let listArg = null;
@@ -128,7 +135,12 @@ switch (cmd) {
     for (let i = 0; i < rest.length; i++) {
       const arg = rest[i];
       if ((arg === '--limit' || arg === '--state' || arg === '--report') && rest[i + 1] && !rest[i + 1].startsWith('--')) {
-        passArgs.push(arg, rest[++i]);
+        const val = rest[++i];
+        passArgs.push(arg, arg === '--limit' ? val : path.resolve(val));
+      } else if (arg.startsWith('--state=') || arg.startsWith('--report=')) {
+        const eq = arg.indexOf('=');
+        const val = arg.slice(eq + 1);
+        passArgs.push(val ? `${arg.slice(0, eq)}=${path.resolve(val)}` : arg);
       } else if (!arg.startsWith('-') && listArg === null) {
         listArg = arg;
       } else {
@@ -160,7 +172,8 @@ switch (cmd) {
     } else if (sub === 'add') {
       const ids = subRest.filter((a) => !a.startsWith('-'));
       if (!ids.length) { console.error('用法: node run.mjs keep add <sec_uid...>'); process.exit(1); }
-      const snapAccounts = readJson(path.join(dataDir, 'snapshot_latest.json'))?.accounts || {};
+      const snapRaw = readJson(path.join(dataDir, 'snapshot_latest.json'))?.accounts;
+      const snapAccounts = isPlainObject(snapRaw) ? snapRaw : {};
       const ledgerRows = readJson(path.join(dataDir, 'ledger.json'));
       const bySec = new Map(Array.isArray(ledgerRows) ? ledgerRows.map((r) => [r.sec_uid, r]) : []);
       const entries = ids.map((id) => {
@@ -214,7 +227,7 @@ switch (cmd) {
     }
     const includeProtected = rest.includes('--include-protected');
     const mainHeld = new Set(['skip_unknown', 'id_check_fail', 'follow_fail', 'risk_paused', ...(includeProtected ? ['skip_protected'] : [])]);
-    const altHeld = new Set(['skip_id_fail', 'unfollow_fail', 'risk_paused']);
+    const altHeld = new Set([...RETRYABLE_HELD_ALT, 'unfollow_fail', 'risk_paused']);
     let count = 0;
     for (const r of rows) {
       if (isLedgerDone(r)) continue;

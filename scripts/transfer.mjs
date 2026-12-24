@@ -11,7 +11,7 @@
 import { launch, log, sleep, randInt, loadLedger, saveLedger } from './lib.mjs';
 import fs from 'node:fs';
 import { confirmedStatus, isOwner, selfInfo } from './account-checks.mjs';
-import { isFollowingStatus, isLedgerDone, isLedgerPending, normText } from './core.mjs';
+import { isFollowingStatus, isLedgerDone, isLedgerPending, isPlainObject, normText } from './core.mjs';
 import {
   COMMON,
   FOLLOW_ACTION_RE,
@@ -108,24 +108,34 @@ async function clickFollow(page, mode) {
 async function clickConfirm(page) {
   return page.evaluate(() => {
     const isVisible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    const dialogLabels = ['确认', '确定', '仍然取消关注', '取消关注', '确认取消关注'];
-    const dialogs = [...document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal" i], [class*="dialog" i]')]
-      .filter((dlg) => isVisible(dlg) && (dlg.textContent || '').includes('取消关注'));
-    for (const dlg of dialogs) {
-      const btns = [...dlg.querySelectorAll('button, [role="button"]')].filter((b) => {
-        const tx = (b.textContent || '').trim();
-        return dialogLabels.includes(tx) && isVisible(b);
-      });
-      if (btns.length) { btns[btns.length - 1].click(); return (btns[btns.length - 1].textContent || '').trim(); }
-    }
     const explicitLabels = ['仍然取消关注', '确认取消关注'];
+    const dialogLabels = ['仍然取消关注', '确认取消关注', '确认', '确定', '取消关注'];
+    const rawDialogs = [...document.querySelectorAll('[role="dialog"], dialog[open], [class*="modal" i], [class*="dialog" i]')]
+      .filter((dlg) => isVisible(dlg) && (dlg.textContent || '').includes('取消关注'));
+    const dialogs = rawDialogs.filter((dlg) => !rawDialogs.some((other) => other !== dlg && dlg.contains(other)));
+    for (const dlg of dialogs) {
+      const candidates = [...dlg.querySelectorAll('button, [role="button"]')].filter((b) => isVisible(b));
+      const explicitBtn = candidates.filter((b) => explicitLabels.includes((b.textContent || '').trim()));
+      if (explicitBtn.length) {
+        const target = explicitBtn[explicitBtn.length - 1];
+        target.click();
+        return (target.textContent || '').trim();
+      }
+      const btns = candidates.filter((b) => dialogLabels.includes((b.textContent || '').trim()));
+      if (btns.length) {
+        const target = btns[btns.length - 1];
+        target.click();
+        return (target.textContent || '').trim();
+      }
+    }
     const explicitBtns = [...document.querySelectorAll('button, [role="button"]')].filter((b) => {
       const tx = (b.textContent || '').trim();
       return explicitLabels.includes(tx) && isVisible(b);
     });
     if (explicitBtns.length) {
-      explicitBtns[explicitBtns.length - 1].click();
-      return (explicitBtns[explicitBtns.length - 1].textContent || '').trim();
+      const target = explicitBtns[explicitBtns.length - 1];
+      target.click();
+      return (target.textContent || '').trim();
     }
     return null;
   });
@@ -134,7 +144,7 @@ async function clickConfirm(page) {
 function clearNoteParts(note, side) {
   const patterns = side === 'main'
     ? [/^main身份核对失败:.*$/, /^重试\d+次仍失败$/, /^(?:main)?关注复查未变.*$/, /^关注重试\d+次仍失败.*$/, /^main风控:.*$/, /^unfollow-only跳过.*$/, /^关注按钮文案不符:.*$/, /^未找到关注按钮.*$/]
-    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/, /^alt侧未关注\(异常\)$/];
+    : [/^alt身份核对失败.*$/, /^alt取关复查未变.*$/, /^小号取关重试\d+次仍失败.*$/, /^alt风控:.*$/, /^alt按钮文案不符:.*$/, /^alt未找到取关按钮.*$/, /^alt侧未关注\(异常\)$/];
   return String(note || '')
     .split(';')
     .map((s) => s.trim())
@@ -167,12 +177,12 @@ async function captureToast(page, ms = 3000) {
 }
 
 const regRaw = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8'));
-if (!regRaw || !regRaw.entries || typeof regRaw.entries !== 'object' || Array.isArray(regRaw.entries)) {
+if (!isPlainObject(regRaw) || !isPlainObject(regRaw.entries)) {
   throw new Error('取关登记表 data/unfollow_registry.json 格式错误');
 }
 const registry = regRaw.entries;
 const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
-if (!keepRaw || !Array.isArray(keepRaw.keeps)) {
+if (!isPlainObject(keepRaw) || !Array.isArray(keepRaw.keeps)) {
   throw new Error('保留名单 data/user_keep_list.json 格式错误');
 }
 const keepIds = new Set(keepRaw.keeps.map((entry) => entry?.sec_uid).filter(Boolean));
@@ -194,11 +204,22 @@ try {
       t.fail_count = (t.fail_count || 0) + 1;
       if (t.fail_count >= 5) {
         t.main_follow = 'skip_unknown';
-        t.note = ['关注重试5次仍失败(无限制提示), 转人工', clearNoteParts(t.note, 'main')].filter(Boolean).join(': ');
+        t.note = ['关注重试5次仍失败(无限制提示), 转人工', clearNoteParts(t.note, 'main')].filter(Boolean).join('; ');
       } else {
         t.note = [clearNoteParts(t.note, 'main'), `${detail}(第${t.fail_count}次, 继续下一个)`].filter(Boolean).join('; ');
       }
       log(`!! 大号${detail}, ${t.main_follow}`);
+    };
+    const markAltUnfollowFail = (t, detail) => {
+      t.alt_fail_count = (t.alt_fail_count || 0) + 1;
+      if (t.alt_fail_count >= 5) {
+        t.alt_unfollow = 'skip_unknown';
+        t.note = ['小号取关重试5次仍失败, 转人工', clearNoteParts(t.note, 'alt')].filter(Boolean).join('; ');
+      } else {
+        t.alt_unfollow = 'unfollow_fail';
+        t.note = [clearNoteParts(t.note, 'alt'), `${detail}(第${t.alt_fail_count}次)`].filter(Boolean).join('; ');
+      }
+      log(`!! 小号${detail}, ${t.alt_unfollow}`);
     };
     for (const t of todo) {
       if (processed >= BATCH || attempts >= maxAttempts || paused) break;
@@ -300,7 +321,13 @@ try {
             markFollowFail(t, '未找到关注按钮');
           }
         } else {
-          await sleep(randInt(3500, 5500));
+          // 在等待窗口内先行采样捕获短时消失的限制提示 Toast，同时保证满足原 3.5~5.5s 节奏
+          const waitTotal = randInt(3500, 5500);
+          const clickedAt = Date.now();
+          await sleep(400);
+          const earlyToast = await captureToast(m.page, Math.min(3100, Math.max(800, waitTotal - 400)));
+          const elapsed = Date.now() - clickedAt;
+          if (elapsed < waitTotal) await sleep(waitTotal - elapsed);
           const sM2 = await readStatus(m.page, t.sec_uid);
           if (isFollowingStatus(sM2.follow_status)) {
             t.main_follow = 'done';
@@ -319,8 +346,8 @@ try {
               paused = true;
               break;
             }
-            // 抓取关注后的异常提示(toast), 判定是否为博主自身被限制/禁言擦边/注销
-            const toast = await captureToast(m.page);
+            // 若点击后已抓到限制提示则立即跳过，否则再补采样一次
+            const toast = earlyToast.length > 0 ? earlyToast : await captureToast(m.page, 1200);
             if (toast.length > 0) {
               t.main_follow = 'skip_restricted';
               t.note = '博主自身被限制/禁言(大号关注被拒): ' + toast.join(' | ');
@@ -408,10 +435,7 @@ try {
                   paused = true;
                   break;
                 }
-                t.alt_unfollow = 'unfollow_fail';
-                t.alt_fail_count = (t.alt_fail_count || 0) + 1;
-                t.note = [clearNoteParts(t.note, 'alt'), 'alt按钮文案不符:' + c.slice(9)].filter(Boolean).join('; ');
-                log(`!! 小号取关按钮文案不符: ${c}`);
+                markAltUnfollowFail(t, 'alt按钮文案不符:' + c.slice(9));
               }
             } else if (c === 'no-btn') {
               const risk = await riskIn(a.page);
@@ -423,10 +447,7 @@ try {
                 paused = true;
                 break;
               }
-              t.alt_unfollow = 'unfollow_fail';
-              t.alt_fail_count = (t.alt_fail_count || 0) + 1;
-              t.note = [clearNoteParts(t.note, 'alt'), 'alt未找到取关按钮'].filter(Boolean).join('; ');
-              log(`!! 小号未找到取关按钮`);
+              markAltUnfollowFail(t, 'alt未找到取关按钮');
             } else {
               await sleep(randInt(2500, 4000));
               const handled = await clickConfirm(a.page);
@@ -449,10 +470,7 @@ try {
                   paused = true;
                   break;
                 }
-                t.alt_unfollow = 'unfollow_fail';
-                t.alt_fail_count = (t.alt_fail_count || 0) + 1;
-                t.note = [clearNoteParts(t.note, 'alt'), 'alt取关复查未变'].filter(Boolean).join('; ');
-                log(`!! 小号取关复查未变`);
+                markAltUnfollowFail(t, 'alt取关复查未变');
               }
             }
           } else {

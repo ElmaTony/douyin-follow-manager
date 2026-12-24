@@ -1,11 +1,17 @@
 /** 分批执行当前台账中的迁移任务。遇到未确认结果后由用户复核。 */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isLedgerDone, isLedgerHeld, isLedgerPending, localTimeStr } from './core.mjs';
 
+const S = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(S, '..');
 const NODE = process.execPath;
 const BATCH = 8;
-const LOG = 'data/driver2.log';
+const LOG = path.join(ROOT, 'data', 'driver2.log');
+const LEDGER_FILE = path.join(ROOT, 'data', 'ledger.json');
+const TRANSFER_SCRIPT = path.join(S, 'transfer.mjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function log(msg) {
@@ -15,7 +21,9 @@ function log(msg) {
 }
 
 function readLedger() {
-  return JSON.parse(fs.readFileSync('data/ledger.json', 'utf8'));
+  const data = JSON.parse(fs.readFileSync(LEDGER_FILE, 'utf8'));
+  if (!Array.isArray(data)) throw new Error('台账格式错误，已停止驱动');
+  return data;
 }
 
 function pending(rows) {
@@ -28,8 +36,9 @@ function pending(rows) {
 }
 
 let rounds = 0;
+const maxRounds = Math.min(500, Math.max(40, Math.ceil(pending(readLedger()).length / BATCH) + 10));
 const attempted = new Set();
-while (rounds < 40) {
+while (rounds < maxRounds) {
   const todo = pending(readLedger()).filter((r) => !attempted.has(r.idx));
   if (!todo.length) { log('=== 全部队列遍历完毕 ==='); break; }
   rounds++;
@@ -38,8 +47,8 @@ while (rounds < 40) {
   for (const id of ids) attempted.add(id);
   log(`--- 第 ${rounds} 轮: 处理 ${ids.length} 个 [${ids.join(',')}] ---`);
 
-  const res = spawnSync(NODE, ['scripts/transfer.mjs', String(ids.length), `--ids=${ids.join(',')}`], {
-    stdio: 'inherit', encoding: 'utf8', windowsHide: true,
+  const res = spawnSync(NODE, [TRANSFER_SCRIPT, String(ids.length), `--ids=${ids.join(',')}`], {
+    cwd: ROOT, stdio: 'inherit', encoding: 'utf8', windowsHide: true,
   });
   if (res.status === 2) { log('!! 登录态失效, driver2 停止, 需重新扫码'); process.exit(2); }
   if (res.status !== 0 || res.error) {

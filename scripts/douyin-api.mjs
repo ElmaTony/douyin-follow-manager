@@ -83,11 +83,18 @@ export async function fetchFollowingList(
             source_type: '0',
             publish_video_strategy_type: '2',
           });
-          const r = await fetch('https://www.douyin.com/aweme/v1/web/user/following/list/?' + qs, {
-            headers: { accept: 'application/json', referer: 'https://www.douyin.com/' },
-            credentials: 'include',
-          });
-          return await r.json();
+          const ac = typeof AbortController === 'function' ? new AbortController() : null;
+          const timer = ac ? setTimeout(() => ac.abort(), 20000) : null;
+          try {
+            const r = await fetch('https://www.douyin.com/aweme/v1/web/user/following/list/?' + qs, {
+              headers: { accept: 'application/json', referer: 'https://www.douyin.com/' },
+              credentials: 'include',
+              ...(ac ? { signal: ac.signal } : {}),
+            });
+            return await r.json();
+          } finally {
+            if (timer != null) clearTimeout(timer);
+          }
         },
         { sec: secUid, cursor, common }
       );
@@ -144,15 +151,22 @@ export function fetchProfileOther(page, secUid, common = COMMON) {
         source_type: '4',
         publish_video_strategy_type: '2',
       });
-      const r = await fetch('https://www.douyin.com/aweme/v1/web/user/profile/other/?' + qs, {
-        headers: { accept: 'application/json', referer: 'https://www.douyin.com/' },
-        credentials: 'include',
-      });
+      const ac = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = ac ? setTimeout(() => ac.abort(), 20000) : null;
       let d;
       try {
-        d = await r.json();
-      } catch {
-        throw new Error('接口返回非 JSON 内容（可能触发平台验证或登录失效）');
+        const r = await fetch('https://www.douyin.com/aweme/v1/web/user/profile/other/?' + qs, {
+          headers: { accept: 'application/json', referer: 'https://www.douyin.com/' },
+          credentials: 'include',
+          ...(ac ? { signal: ac.signal } : {}),
+        });
+        try {
+          d = await r.json();
+        } catch {
+          throw new Error('接口返回非 JSON 内容（可能触发平台验证或登录失效）');
+        }
+      } finally {
+        if (timer != null) clearTimeout(timer);
       }
       const u = d?.user;
       const p = u?.punish_remind_info || null;

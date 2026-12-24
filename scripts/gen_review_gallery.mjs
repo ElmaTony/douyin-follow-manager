@@ -3,22 +3,25 @@
  * 数据: snapshot_latest.json + ban_latest.json ｜ 处罚号固定保留不可标记
  */
 import fs from 'node:fs';
-import { readJson, lowWorksUncertainty, writeTextAtomic } from './core.mjs';
+import { isPlainObject, isValidSnapshot, readJson, lowWorksUncertainty, writeTextAtomic } from './core.mjs';
 import { buildGallery } from './gallery.mjs';
 
 const snap = readJson('data/snapshot_latest.json');
-if (!snap || typeof snap !== 'object' || Array.isArray(snap) || !snap.accounts || typeof snap.accounts !== 'object' || Array.isArray(snap.accounts)) {
+if (!isValidSnapshot(snap)) {
   console.error('缺少或损坏 snapshot_latest.json'); process.exit(1);
 }
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
 if (!Array.isArray(bans)) throw new Error('处罚核验文件 ban_latest.json 格式错误');
 const banMap = new Map(bans.map((b) => [b.sec_uid, b]));
 const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
-if (!keepRaw || !Array.isArray(keepRaw.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
-const pend = readJson('data/review_pending.json') || { pending: [] };
-const pendSet = new Set((pend.pending || []).map((p) => p.sec_uid));
+if (!isPlainObject(keepRaw) || !Array.isArray(keepRaw.keeps)) throw new Error('保留名单 user_keep_list.json 格式错误');
+const pend = readJson('data/review_pending.json');
+const pendSet = new Set((Array.isArray(pend?.pending) ? pend.pending : []).map((p) => p?.sec_uid).filter(Boolean));
 let preset = [];
-try { preset = JSON.parse(fs.readFileSync('data/gallery_preset_keep.json', 'utf8')); } catch {}
+try {
+  const parsed = JSON.parse(fs.readFileSync('data/gallery_preset_keep.json', 'utf8'));
+  if (Array.isArray(parsed)) preset = parsed;
+} catch {}
 
 const candidates = Object.entries(snap.accounts).filter(([sec, a]) => {
   const fresh = banMap.get(sec)?.works_fresh;

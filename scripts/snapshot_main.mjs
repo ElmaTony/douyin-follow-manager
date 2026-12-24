@@ -7,7 +7,7 @@
 import { launch, sleep } from './lib.mjs';
 import { isOwner, selfInfo } from './account-checks.mjs';
 import { fileURLToPath } from 'node:url';
-import { localTimeStr, readJson, writeJson } from './core.mjs';
+import { isPlainObject, localTimeStr, readJson, writeJson } from './core.mjs';
 import { COMMON, fetchFollowingList } from './douyin-api.mjs';
 import { readRecentWorks } from './recent-works.mjs';
 
@@ -48,13 +48,14 @@ try {
   // ---- 2) 逐人作品 ----
   const cached = readJson(progressFile);
   const age = Date.now() - Date.parse(cached?.exported_at);
+  const publishedAt = Date.parse(readJson(publishedFile)?.exported_at);
   const resume = cached?.owner === owner.sec_uid && age >= 0 && age <= 6 * 3600000 &&
-    cached.exported_at !== readJson(publishedFile)?.exported_at &&
-    cached.accounts && typeof cached.accounts === 'object';
+    Date.parse(cached.exported_at) !== publishedAt &&
+    isPlainObject(cached.accounts);
   const checkedAt = new Date().toISOString();
   const snap = { exported_at: resume ? cached.exported_at : checkedAt, following_checked_at: checkedAt, accounts: Object.fromEntries(list) };
   const saveProgress = () => writeJson(progressFile, { owner: owner.sec_uid, ...snap });
-  const reusable = (sec, a) => resume && cached.accounts[sec]?.fetch === 'ok' && cached.accounts[sec].works === a.works;
+  const reusable = (sec, a) => resume && Object.hasOwn(cached.accounts, sec) && cached.accounts[sec]?.fetch === 'ok' && cached.accounts[sec].works === a.works;
   let reused = 0;
   for (const [sec, a] of list) {
     if (!reusable(sec, a)) continue;
@@ -104,6 +105,30 @@ try {
     await sleep(3200 + Math.floor(Math.random() * 1400));
   }
   saveProgress();
+  const remaining = [...list.entries()].filter(([, a]) => a.fetch !== 'ok');
+  if (ok > 0 && remaining.length > 0 && remaining.length <= 20) {
+    log(`尾声补采：对 ${remaining.length} 位偶发失败账号自动重试 1 次`);
+    await sleep(3000);
+    for (const [sec, a] of remaining) {
+      try {
+        a.posts = await readRecentWorks(page, sec, COMMON);
+        a.fetch = 'ok';
+        a.works_checked_at = new Date().toISOString();
+        a.times = a.posts.map((p) => p.time);
+        a.covers = a.posts.filter((p) => p.cover).slice(0, 9).map((p) => p.cover);
+        a.captions = a.posts.filter((p) => p.caption).map((p) => p.caption.slice(0, 120));
+        a.aigc_n = a.posts.filter((p) => p.ai).length;
+        a.n_visible = a.posts.length;
+        ok++;
+        if (!a.n_visible) empty++;
+      } catch (e) {
+        a.fetch = 'ERR:' + e.message.slice(0, 30);
+        if (page.isClosed?.()) { saveProgress(); throw new Error('采集窗口已关闭，已保存作品进度，重新在线更新即可续采'); }
+      }
+      await sleep(3200 + Math.floor(Math.random() * 1400));
+    }
+    saveProgress();
+  }
   if (ok !== list.size) throw new Error('部分作品资料待补采，已保存本轮进度。稍后在线更新会从缺项继续。');
   writeJson(OUT, snap);
   log(`===== 完成: ${list.size} 人, ok ${ok}, 无可见作品 ${empty}, 冷却 ${cooldowns} 次 -> ${OUT} =====`);

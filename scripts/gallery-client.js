@@ -83,6 +83,8 @@ let visible = [];
 let copyingBatch = false;
 let markingInViewer = false;
 let replayBatch = false;
+let undoing = false;
+let searchComposing = false;
 const activeDecisions = new Set();
 const sessionKey = KEY+':review-session:'+new URL('.',location.href).href;
 let savedSession;
@@ -97,9 +99,9 @@ function updateUndo() {
   const last = latestUndo();
   const busyInLb = typeof markingInViewer !== 'undefined' && markingInViewer;
   for (const id of ['undo','lbUndo']) {
-    $(id).disabled = !last || (id==='lbUndo' && busyInLb);
+    $(id).disabled = !last || undoing || (id==='lbUndo' && busyInLb);
     $(id).textContent = linkedAccount ? '撤销此博主标记' : id==='undo' ? '撤销上次标记' : '撤销上一笔';
-    $(id).title = last ? '撤销对 '+byId.get(last.sec).nickname+' 的标记（三个画廊同步）' : '这次浏览还没有可撤销的标记';
+    $(id).title = last ? '撤销对 '+byId.get(last.sec).nickname+' 的标记（三个画廊同步，快捷键 Z）' : '这次浏览还没有可撤销的标记';
   }
 }
 updateUndo();
@@ -286,7 +288,14 @@ function render() {
   rootFocused = linkedAccount && (!incomingTrail.length || params.get('focused')==='1');
   updateUndo();
   const query = $('search').value.trim().normalize('NFKC').toLowerCase();
-  visible = DATA.filter(d => matches(d) && (linkedAccount ? d.sec_uid === linkedAccountId : !query || searchText.get(d.sec_uid).includes(query)));
+  const terms = query ? query.split(/\s+/).filter(Boolean) : [];
+  visible = DATA.filter(d => {
+    if (!matches(d)) return false;
+    if (linkedAccount) return d.sec_uid === linkedAccountId;
+    if (!terms.length) return true;
+    const text = searchText.get(d.sec_uid);
+    return terms.every(term => text.includes(term));
+  });
   const order = $('sortOrder').value;
   if (order === 'oldest') visible.sort((a, b) => (b.gap ?? -1) - (a.gap ?? -1));
   if (order === 'followers') visible.sort((a,b) => (b.followers ?? -1) - (a.followers ?? -1));
@@ -434,36 +443,44 @@ function updateMarkedRow(row,sec,mark,actionMark=mark) {
   }
 }
 async function undoDecision(showInViewer) {
+  if (undoing) return;
   const last = latestUndo();
   if (!last) return;
-  await withDecisionLock(last.sec,()=>{
-    if (!historyStack.includes(last)) return;
-    const same = recordFor(last.sec)?.rev === last.rev;
-    if (same) {
-      if (last.previous) localStorage.setItem(decisionPrefix+last.sec,JSON.stringify(last.previous));
-      else localStorage.removeItem(decisionPrefix+last.sec);
-    }
-    historyStack.splice(historyStack.indexOf(last),1);
-    if (typeof skippedInPreview !== 'undefined') skippedInPreview.delete(last.sec);
-    persistHistory(); updateUndo();
-    state = readMarks(); render();
-    const author = byId.get(last.sec);
-    const message = same ? '已撤销：'+author.nickname : '此决定已有更新，已保留较新的标记';
-    if (showInViewer && same && visible.includes(author) && author.covers?.length) {
-      openLb(last.sec,last.index || 0);
-      $('lbReviewStatus').textContent=message;
-      return;
-    }
-    if (lbEl.open) {
-      if (visible.includes(byId.get(lb.sec))) {
-        renderLb();
-        $('lbReviewStatus').textContent=message;
-      } else {
-        closeLb();
-        toast(message);
+  undoing = true;
+  updateUndo();
+  try {
+    await withDecisionLock(last.sec,()=>{
+      if (!historyStack.includes(last)) return;
+      const same = recordFor(last.sec)?.rev === last.rev;
+      if (same) {
+        if (last.previous) localStorage.setItem(decisionPrefix+last.sec,JSON.stringify(last.previous));
+        else localStorage.removeItem(decisionPrefix+last.sec);
       }
-    } else toast(message);
-  });
+      historyStack.splice(historyStack.indexOf(last),1);
+      if (typeof skippedInPreview !== 'undefined') skippedInPreview.delete(last.sec);
+      persistHistory();
+      state = readMarks(); render();
+      const author = byId.get(last.sec);
+      const message = same ? '已撤销：'+author.nickname : '此决定已有更新，已保留较新的标记';
+      if (showInViewer && same && visible.includes(author) && author.covers?.length) {
+        openLb(last.sec,last.index || 0);
+        $('lbReviewStatus').textContent=message;
+        return;
+      }
+      if (lbEl.open) {
+        if (visible.includes(byId.get(lb.sec))) {
+          renderLb();
+          $('lbReviewStatus').textContent=message;
+        } else {
+          closeLb();
+          toast(message);
+        }
+      } else toast(message);
+    });
+  } finally {
+    undoing = false;
+    updateUndo();
+  }
 }
 $('undo').addEventListener('click',e=>{ if(e.detail<=1) undoDecision(false); });
 function refreshDecisions(reason='other-tab') {
@@ -483,11 +500,13 @@ window.addEventListener('storage', e => {
     const sec=e.key.slice(decisionPrefix.length);
     if (!byId.has(sec)) { state=readMarks(); updateExport(); return; }
     const row=$('content').querySelector('.card[data-sec="'+CSS.escape(sec)+'"]');
-    if (row && $('markFilter').value==='all' && !fixedLabel(byId.get(sec))) {
+    if (row && !fixedLabel(byId.get(sec))) {
       const old=markOf(sec); state=readMarks();
       const mark=markOf(sec);
       if (old!=='conflict' && mark!=='conflict') {
+        const hadFocus=row.contains(document.activeElement);
         updateMarkedRow(row,sec,mark);
+        if (!hadFocus && !$('content').contains(document.activeElement)) { /* keep focus unchanged */ }
         updateUndo();
         if (lbEl.open) renderLb();
         return;
@@ -501,11 +520,37 @@ $('conflicts').addEventListener('click',()=>{
   filter='all'; $('search').value=''; $('multiOnly').checked=$('changedOnly').checked=false;
   $('markFilter').value='conflict'; changeView();
 });
-$('search').addEventListener('input', () => changeView({ keepSearch: true }));
+$('search').addEventListener('compositionstart', () => { searchComposing = true; });
+$('search').addEventListener('compositionend', () => { searchComposing = false; changeView({ keepSearch: true }); });
+$('search').addEventListener('input', e => { if (!searchComposing && !e?.isComposing) changeView({ keepSearch: true }); });
 $('sortOrder').addEventListener('change', changeView);
 $('markFilter').addEventListener('change', changeView);
 $('multiOnly').addEventListener('change', changeView);
 $('changedOnly').addEventListener('change', changeView);
+document.addEventListener('keydown', e => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (lbEl?.open || $('queue')?.open) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+  e.preventDefault();
+  $('search').focus();
+  $('search').select();
+});
+const backTopBtn = $('backTop');
+if (backTopBtn) {
+  let backTopTick = false;
+  const syncBackTop = () => { backTopTick = false; backTopBtn.hidden = scrollY <= 600; };
+  window.addEventListener('scroll', () => {
+    if (backTopTick) return;
+    backTopTick = true;
+    requestAnimationFrame(syncBackTop);
+  }, { passive: true });
+  backTopBtn.addEventListener('click', () => {
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  });
+  syncBackTop();
+}
 function followAccountLink() {
   if (typeof lbEl !== 'undefined' && lbEl?.open) closeLb();
   replayBatch = false;

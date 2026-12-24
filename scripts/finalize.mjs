@@ -44,8 +44,9 @@ for (const r of rows) {
     concl = '✓ 已转移(大号关注/小号取关)';
     transferred++;
   } else if (mStat === 0 && isFollowingStatus(aStat)) {
+    const altNote = r.alt_unfollow === 'skip_unknown' ? '；小号侧待人工复核' : '';
     const why = reasonMap[r.main_follow] || r.main_follow || '未处理';
-    concl = `保留小号(大号未关注: ${why})`;
+    concl = `保留小号(大号未关注: ${why}${altNote})`;
     kept++;
     keptBreakdown[r.main_follow] = (keptBreakdown[r.main_follow] || 0) + 1;
   } else if (v?.deleted || (mStat === 0 && aStat === 0 && r.main_follow === 'skip_restricted')) {

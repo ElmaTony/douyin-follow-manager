@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readJson, snapshotTime, staleAtSnapshot, tierOf, visibleTimes, localDate, lowWorksUncertainty } from './core.mjs';
+import { isPlainObject, isValidSnapshot, readJson, snapshotTime, staleAtSnapshot, tierOf, visibleTimes, localDate, lowWorksUncertainty } from './core.mjs';
 
 const asset = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
 const css = asset('gallery.css');
@@ -21,13 +21,17 @@ const escapeHtml = (value) => String(value).replaceAll('&','&amp;').replaceAll('
 
 function addEvidence(rows, key, protectedIds) {
   const snap = readJson('data/snapshot_latest.json');
-  if (!snap?.accounts) throw new Error('画廊缺少关注快照');
+  if (!isValidSnapshot(snap)) throw new Error('画廊缺少或损坏关注快照');
   const previous = readJson('data/snapshot_previous.json');
-  const hasPrevious = Boolean(previous?.accounts && Number.isFinite(Date.parse(previous.exported_at)));
+  const hasPrevious = isValidSnapshot(previous);
   const priorTime = hasPrevious ? snapshotTime(previous) : null;
   const asOf = snapshotTime(snap);
-  const verified = new Map((readJson('data/ban_latest.json') || []).map(b=>[b.sec_uid,b]));
-  const changes = new Map((readJson('data/suspects_latest.json') || []).map(x=>[x.sec_uid,x]));
+  const banRaw = readJson('data/ban_latest.json', []);
+  if (!Array.isArray(banRaw)) throw new Error('处罚核验文件 ban_latest.json 格式错误');
+  const susRaw = readJson('data/suspects_latest.json', []);
+  if (!Array.isArray(susRaw)) throw new Error('嫌疑库 suspects_latest.json 格式错误');
+  const verified = new Map(banRaw.map(b=>[b.sec_uid,b]));
+  const changes = new Map(susRaw.map(x=>[x.sec_uid,x]));
   const protectedSet = new Set(protectedIds);
   const membership = new Map(), union = [];
   for (const [sec, account] of Object.entries(snap.accounts)) {
@@ -108,7 +112,8 @@ function addEvidence(rows, key, protectedIds) {
 }
 export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey, groups = [], filters, presetKeep = [], extraCount, protectedIds = [] }) {
   const {hasPrevious,union} = addEvidence(data,key,protectedIds);
-  presetKeep = readJson('data/gallery_preset_keep.json',presetKeep) || [];
+  const presetRaw = readJson('data/gallery_preset_keep.json', presetKeep);
+  presetKeep = Array.isArray(presetRaw) ? presetRaw : (Array.isArray(presetKeep) ? presetKeep : []);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (snapshotAt?.includes('T') && Number.isFinite(Date.parse(snapshotAt))) date = localDate(new Date(snapshotAt));
   const nav = galleries.map((g) => `<a href="${g.href}"${g.key === key ? ' aria-current="page"' : ''}>${g.name}</a>`).join('');
@@ -117,7 +122,10 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
   const defaultOrder = groups.length ? '默认分组' : '默认排序';
   const keepSet = new Set(protectedIds);
   const permanent = data.filter(d => !d.badgeFix && keepSet.has(d.sec_uid)).length;
-  const receipts = Object.fromEntries(Object.entries(readJson('data/unfollow_registry.json')?.entries || {}).filter(([,e])=>e.verified_at).map(([sec,e])=>[sec,{at:e.verified_at,rev:e.review_revision}]));
+  const regEntries = readJson('data/unfollow_registry.json')?.entries;
+  const receipts = isPlainObject(regEntries)
+    ? Object.fromEntries(Object.entries(regEntries).filter(([,e])=>e?.verified_at).map(([sec,e])=>[sec,{at:e.verified_at,rev:e.review_revision}]))
+    : {};
   const payload = JSON.stringify({ data, union, receipts, sharedDecisions: true, key, rowKey, groups, presetKeep, protectedIds, filters, snapshotAt, timeZone }).replaceAll('<', '\\u003c');
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">${templateTag}<meta name="guanxu-count" content="${data.length}"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -160,13 +168,14 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
 </dialog>
 <dialog id="lb" aria-labelledby="lbWho">
   <div class="top"><span class="lb-author"><strong id="lbWho"></strong><a id="lbProfile" target="_blank" rel="noopener noreferrer">打开主页 ↗</a></span><span><span id="lbZoom"></span><button id="lbClose" aria-label="关闭大图" autofocus>×</button></span></div>
-  <div class="lb-review"><button id="lbUndo" disabled>撤销上一笔</button><span id="lbReviewStatus" role="status"></span>
-    <button id="lbSkip" title="这次预览暂跳过，保留现有标记">暂跳下一位</button><button id="lbKeep" title="标记后打开当前结果中下一个有封面的未标账号">标保留并看下一位</button>
-    <button id="lbUnf" title="只写入审阅名单，标记后打开下一位有封面的未标账号">标取关并看下一位</button></div>
+  <div class="lb-review"><button id="lbUndo" disabled title="快捷键 Z">撤销上一笔</button><span id="lbReviewStatus" role="status"></span>
+    <button id="lbSkip" title="这次预览暂跳过，保留现有标记（快捷键 S）">暂跳下一位</button><button id="lbKeep" title="标记后打开当前结果中下一个有封面的未标账号（快捷键 K）">标保留并看下一位</button>
+    <button id="lbUnf" title="只写入审阅名单，标记后打开下一位有封面的未标账号（快捷键 U）">标取关并看下一位</button></div>
   <div class="view" id="lbView"><div class="runway" id="lbRunway"></div></div>
   <div class="bottom"><div class="attr"><span id="lbAttr"></span> <a id="lbWork" target="_blank" rel="noopener noreferrer" hidden>打开原作 ↗</a></div><div class="navpill"><button id="lbPrev" aria-label="上一张">‹</button><span id="lbPos"></span><button id="lbNext" aria-label="下一张">›</button></div>
-    <div class="tip">滚轮缩放 · 双击放大 · 拖拽平移 · ← → 切换</div></div>
+    <div class="tip">滚轮缩放 · 双击放大 · 拖拽平移 · ← → 切图 · K 保留 · U 取关 · S 暂跳 · Z 撤销</div></div>
 </dialog>
+<button id="backTop" type="button" hidden aria-label="回到顶部" title="回到顶部">↑</button>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="application/json" id="gallery-data">${payload}</script>
 <script>'use strict';

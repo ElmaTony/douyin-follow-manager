@@ -449,6 +449,11 @@ try {
     await page.keyboard.press('ArrowLeft');
     await page.locator('.slide img.active').dblclick();
     assert.ok(await page.locator('#lbZoom').isVisible());
+    // 验证灯箱键盘快捷键 0 重置缩放
+    await page.keyboard.press('0');
+    assert.ok(!await page.locator('#lbZoom').isVisible(), '按 0 应重置缩放');
+    await page.locator('.slide img.active').dblclick();
+    assert.ok(await page.locator('#lbZoom').isVisible());
     // 放大拖拽移出图片后松手，下一次单击背景仍可正常缩小而不会被残留的 lb.moved 吞掉。
     const imgBox = await page.locator('.slide img.active').boundingBox();
     assert.ok(imgBox);
@@ -463,6 +468,44 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#lb').evaluate(el => el.open), false);
   assert.ok(await cover.evaluate(el => el === document.activeElement));
+  // 验证 / 快捷键聚焦搜索框、多关键词搜索以及灯箱单手快捷键 K/U/S/Z
+  if (offline) {
+    await page.locator('#search').blur();
+    await page.evaluate(() => document.body.focus());
+    assert.equal(await page.locator('#backTop').isHidden(), true, '顶部时回顶按钮应隐藏');
+    await page.keyboard.press('/');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'search', '按 / 应聚焦搜索框');
+    await page.locator('#search').fill('主厨 菜谱');
+    assert.equal(await page.locator('.card').count(), 1, '多关键词空格搜索应同时匹配昵称与文案');
+    await page.locator('#search').fill('');
+    await page.locator('#markFilter').selectOption('all');
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('.card').first().waitFor();
+    const firstCard = page.locator('.card[data-sec="triple-a"]');
+    await firstCard.locator('.cover').first().click();
+    await page.keyboard.press('k');
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => readMarks()['triple-a']), 'keep', '灯箱按 K 应标保留并推进');
+    await page.waitForFunction(() => !markingInViewer && !document.getElementById('lbUndo').disabled);
+    await page.keyboard.press('z');
+    await page.waitForFunction(() => markOf('triple-a') === '');
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => markOf('triple-a')), '', '灯箱按 Z 应撤销上一笔');
+    await page.waitForFunction(() => !markingInViewer && !document.getElementById('lbUnf').disabled);
+    await page.keyboard.press('u');
+    await page.waitForFunction(() => readMarks()['triple-a'] === 'unf');
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => readMarks()['triple-a']), 'unf', '灯箱按 U 应标取关并推进');
+    await page.waitForFunction(() => !markingInViewer && !document.getElementById('lbSkip').disabled);
+    await page.keyboard.press('s');
+    await page.waitForFunction(() => !markingInViewer && !document.getElementById('lbUndo').disabled);
+    await page.keyboard.press('z');
+    await page.waitForFunction(() => markOf('triple-a') === '');
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => markOf('triple-a')), '', '灯箱按 Z 应撤销取关标记');
+    await page.keyboard.press('Escape');
+  }
   // 打开灯箱期间通过 hashchange 跳转单人定位时应关闭灯箱并保持原有排序。
   const targetCfg = await page.locator('#gallery-data').evaluate(el => JSON.parse(el.textContent));
   if (targetCfg.data.length >= 2) {

@@ -12,7 +12,7 @@ $iconFile = Join-Path $PSScriptRoot 'desk.ico'
 $options = @('/nologo',('/win32icon:' + $iconFile),('/resource:' + $iconFile + ',FollowDesk.Icon'),'/target:winexe','/optimize+','/codepage:65001',("/out:" + $buildExe),("/resource:" + (Join-Path $PSScriptRoot MainWindow.xaml) + ',FollowDesk.Window'),('/resource:' + (Join-Path $PSScriptRoot 'review-art.png') + ',FollowDesk.ReviewArt'))
 foreach ($name in $references) { $options += '/reference:' + (Join-Path $framework $name) }
 try {
-    & $compiler @options (Join-Path $PSScriptRoot Desk.cs) (Join-Path $PSScriptRoot TaskRunner.cs)
+    & $compiler @options (Join-Path $PSScriptRoot Desk.cs) (Join-Path $PSScriptRoot Theme.cs) (Join-Path $PSScriptRoot TaskRunner.cs)
     if ($LASTEXITCODE -ne 0) { throw 'GUI compilation failed.' }
     if ([IO.File]::Exists($target)) { [IO.File]::Replace($buildExe, $target, [NullString]::Value) }
     else { [IO.File]::Move($buildExe,$target) }
