@@ -28,10 +28,13 @@ function read(label, fn) {
 const ledger = read('迁移台账', () => {
   const rows = json('ledger.json');
   if (!Array.isArray(rows)) throw new Error('台账格式错误');
-  return rows.map(r => ({
-    Id:r.idx, Name:r.nickname, Account:r.douyin_id, Main:r.main_follow || '', Alt:r.alt_unfollow || '', Note:r.note || '',
-    Done: isLedgerDone(r), Held: isLedgerHeld(r), Retryable: isLedgerRetryable(r), Pending: isLedgerPending(r),
-  }));
+  return rows.map(r => {
+    if (!isPlainObject(r)) throw new Error('台账行格式错误');
+    return {
+      Id:r.idx, Name:r.nickname, Account:r.douyin_id, Main:r.main_follow || '', Alt:r.alt_unfollow || '', Note:r.note || '',
+      Done: isLedgerDone(r), Held: isLedgerHeld(r), Retryable: isLedgerRetryable(r), Pending: isLedgerPending(r),
+    };
+  });
 });
 const snapshot = !fs.existsSync(path.join(dir,'snapshot_latest.json')) ? null : read('关注快照', () => {
   const s = json('snapshot_latest.json');

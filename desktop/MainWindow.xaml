@@ -7,6 +7,8 @@
   <SolidColorBrush x:Key="Sheet" Color="#FFFCF5"/>
   <SolidColorBrush x:Key="HeaderPaper" Color="#FCF9F1"/>
   <SolidColorBrush x:Key="Field" Color="#FFFEF9"/>
+  <SolidColorBrush x:Key="PopupSurface" Color="#FFFEF9"/>
+  <SolidColorBrush x:Key="PopupEdge" Color="#D4C6B4"/>
   <SolidColorBrush x:Key="SoftFill" Color="#F1EBDF"/>
   <SolidColorBrush x:Key="HoverSheet" Color="#FCF3E7"/>
   <SolidColorBrush x:Key="Ink" Color="#302A25"/>
@@ -15,11 +17,12 @@
   <SolidColorBrush x:Key="Edge" Color="#DCD2C2"/>
   <SolidColorBrush x:Key="Rule" Color="#E9E1D5"/>
   <SolidColorBrush x:Key="AltRow" Color="#F8F4EC"/>
-  <SolidColorBrush x:Key="ButtonEdge" Color="#C9BBAB"/>
+  <SolidColorBrush x:Key="ButtonEdge" Color="#C7B8A6"/>
   <SolidColorBrush x:Key="Accent" Color="#9D422E"/>
   <SolidColorBrush x:Key="AccentHover" Color="#863625"/>
   <SolidColorBrush x:Key="OnAccent" Color="#FFF8E9"/>
   <SolidColorBrush x:Key="ClayWash" Color="#F3E2D6"/>
+  <SolidColorBrush x:Key="NavActiveEdge" Color="#E0BFA9"/>
   <SolidColorBrush x:Key="SoftAccent" Color="#B77558"/>
   <SolidColorBrush x:Key="HeroInk" Color="#FFFAED"/>
   <SolidColorBrush x:Key="HeroQuiet" Color="#FBECDC"/>
@@ -31,11 +34,14 @@
   <SolidColorBrush x:Key="SageInk" Color="#4F6248"/>
   <SolidColorBrush x:Key="Caution" Color="#86541E"/>
   <SolidColorBrush x:Key="CautionWash" Color="#F7ECDA"/>
+  <SolidColorBrush x:Key="CautionEdge" Color="#E2C9A2"/>
   <SolidColorBrush x:Key="Danger" Color="#903826"/>
   <SolidColorBrush x:Key="DangerWash" Color="#F8E9E1"/>
+  <SolidColorBrush x:Key="DangerHover" Color="#F2DCD0"/>
   <SolidColorBrush x:Key="DangerEdge" Color="#D8AA99"/>
   <SolidColorBrush x:Key="ArtVeil" Color="#14C49C70"/>
   <SolidColorBrush x:Key="LogRim" Color="#3B322C"/>
+  <SolidColorBrush x:Key="LogRimEdge" Color="#3B322C"/>
   <SolidColorBrush x:Key="LogField" Color="#27231F"/>
   <SolidColorBrush x:Key="LogInk" Color="#F4EBDB"/>
   <SolidColorBrush x:Key="LogMuted" Color="#C3B6A3"/>
@@ -43,9 +49,12 @@
   <SolidColorBrush x:Key="LogToolHover" Color="#362F29"/>
   <SolidColorBrush x:Key="SelectionInk" Color="#352A22"/>
   <SolidColorBrush x:Key="SelectionFill" Color="#EBD6C5"/>
+  <SolidColorBrush x:Key="InactiveSelectionInk" Color="#4A3E35"/>
+  <SolidColorBrush x:Key="InactiveSelectionFill" Color="#F0E5D9"/>
   <SolidColorBrush x:Key="ScrollTrack" Color="#EFE8DC"/>
   <SolidColorBrush x:Key="ScrollThumb" Color="#CFC2B0"/>
   <SolidColorBrush x:Key="ScrollThumbHover" Color="#B5A48E"/>
+  <Color x:Key="ShadowColor">#2B1E12</Color>
   <FontFamily x:Key="DisplayFace">Noto Serif SC, STZhongsong, SimSun</FontFamily>
   <LinearGradientBrush x:Key="FiredClay" StartPoint="0,0.9" EndPoint="1,0.1">
    <GradientStop Color="#783A2B" Offset="0"/><GradientStop Color="#994630" Offset=".52"/><GradientStop Color="#A7543B" Offset="1"/>
@@ -138,7 +147,7 @@
     <Grid><Border x:Name="Shell" CornerRadius="6" BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
      <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True"/></Border><Border x:Name="FocusRing" Margin="2" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Danger}" IsHitTestVisible="False" Visibility="Collapsed"/></Grid>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource Danger}"/><Setter TargetName="Shell" Property="Opacity" Value=".92"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource Danger}"/><Setter TargetName="Shell" Property="Background" Value="{DynamicResource DangerHover}"/></Trigger>
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Shell" Property="Opacity" Value=".75"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Shell" Property="Opacity" Value=".46"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible"/></Trigger>
@@ -183,7 +192,7 @@
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
     <Border x:Name="NavBg" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
     <StackPanel Orientation="Horizontal"><Path Width="15" Height="15" Margin="0,0,7,0" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/><ContentPresenter VerticalAlignment="Center"/></StackPanel></Border>
-    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBg" Property="Background" Value="{DynamicResource SoftFill}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="NavBg" Property="Background" Value="{DynamicResource ClayWash}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavBg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="NavBg" Property="Background" Value="{DynamicResource SoftFill}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="NavBg" Property="Background" Value="{DynamicResource ClayWash}"/><Setter TargetName="NavBg" Property="BorderBrush" Value="{DynamicResource NavActiveEdge}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="NavBg" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="TextBox">
@@ -209,17 +218,27 @@
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CheckFrame" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="HeaderGripperStyle" TargetType="Thumb">
+   <Setter Property="Width" Value="6"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Cursor" Value="SizeWE"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Border Background="{TemplateBinding Background}"/></ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="DataGridColumnHeader">
    <Setter Property="Background" Value="{DynamicResource SoftFill}"/><Setter Property="Foreground" Value="{DynamicResource MutedInk}"/>
-   <Setter Property="Padding" Value="10,10"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Padding" Value="10,10"/><Setter Property="BorderBrush" Value="{DynamicResource Rule}"/><Setter Property="BorderThickness" Value="0,0,1,1"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridColumnHeader">
-    <Border x:Name="Hdr" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-     <DockPanel>
-      <Path x:Name="SortArrow" DockPanel.Dock="Right" Width="8" Height="5" Margin="4,0,0,0" VerticalAlignment="Center" Stretch="Fill" Fill="{DynamicResource Accent}" Visibility="Collapsed" Data="M0,5 L4,0 L8,5 Z"/>
-      <ContentPresenter VerticalAlignment="Center"/>
-     </DockPanel>
-    </Border>
+    <Grid>
+     <Border x:Name="Hdr" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+      <DockPanel>
+       <Path x:Name="SortArrow" DockPanel.Dock="Right" Width="8" Height="5" Margin="4,0,0,0" VerticalAlignment="Center" Stretch="Fill" Fill="{DynamicResource Accent}" Visibility="Collapsed" Data="M0,5 L4,0 L8,5 Z"/>
+       <ContentPresenter VerticalAlignment="Center"/>
+      </DockPanel>
+     </Border>
+     <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left" Style="{StaticResource HeaderGripperStyle}"/>
+     <Thumb x:Name="PART_RightHeaderGripper" HorizontalAlignment="Right" Style="{StaticResource HeaderGripperStyle}"/>
+    </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hdr" Property="Background" Value="{DynamicResource ClayWash}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Trigger>
      <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="SortArrow" Property="Visibility" Value="Visible"/><Setter TargetName="SortArrow" Property="Data" Value="M0,5 L4,0 L8,5 Z"/></Trigger>
@@ -232,10 +251,28 @@
    <Style.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverSheet}"/></Trigger>
     <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource SelectionFill}"/><Setter Property="Foreground" Value="{DynamicResource SelectionInk}"/></Trigger>
+    <MultiDataTrigger>
+     <MultiDataTrigger.Conditions>
+      <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+      <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="False"/>
+     </MultiDataTrigger.Conditions>
+     <Setter Property="Background" Value="{DynamicResource InactiveSelectionFill}"/>
+     <Setter Property="Foreground" Value="{DynamicResource InactiveSelectionInk}"/>
+    </MultiDataTrigger>
    </Style.Triggers>
   </Style>
   <Style TargetType="DataGridCell"><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="10,4"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DataGridCell"><Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border></ControlTemplate></Setter.Value></Setter>
-   <Style.Triggers><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource SelectionFill}"/><Setter Property="Foreground" Value="{DynamicResource SelectionInk}"/></Trigger></Style.Triggers>
+   <Style.Triggers>
+    <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource SelectionFill}"/><Setter Property="Foreground" Value="{DynamicResource SelectionInk}"/></Trigger>
+    <MultiDataTrigger>
+     <MultiDataTrigger.Conditions>
+      <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+      <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="False"/>
+     </MultiDataTrigger.Conditions>
+     <Setter Property="Background" Value="{DynamicResource InactiveSelectionFill}"/>
+     <Setter Property="Foreground" Value="{DynamicResource InactiveSelectionInk}"/>
+    </MultiDataTrigger>
+   </Style.Triggers>
   </Style>
 
   <Style x:Key="GalleryArrowCircle" TargetType="Border">
@@ -299,15 +336,16 @@
   </Style>
 
   <Style TargetType="ToolTip">
-   <Setter Property="Background" Value="{DynamicResource Sheet}"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+   <Setter Property="Background" Value="{DynamicResource PopupSurface}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource PopupEdge}"/>
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="FontSize" Value="12"/>
-   <Setter Property="Padding" Value="9,6"/>
-   <Setter Property="HasDropShadow" Value="True"/>
+   <Setter Property="Padding" Value="10,6"/>
+   <Setter Property="HasDropShadow" Value="False"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip">
-    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+    <Border Margin="4,3,6,6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+     <Border.Effect><DropShadowEffect Color="{DynamicResource ShadowColor}" BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.24"/></Border.Effect>
      <ContentPresenter/>
     </Border>
    </ControlTemplate></Setter.Value></Setter>
@@ -319,7 +357,7 @@
    <Setter Property="FontSize" Value="12"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-    <Border x:Name="ItemShell" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}" Margin="2,1">
+    <Border x:Name="ItemShell" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="2,1">
      <ContentPresenter VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
@@ -341,34 +379,39 @@
      <ToggleButton x:Name="DropToggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
        <Border x:Name="Box" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderThickness="{Binding BorderThickness, RelativeSource={RelativeSource AncestorType=ComboBox}}" CornerRadius="5" Padding="9,5,24,5">
-        <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-16,0" Width="8" Height="5" Stretch="Fill" Fill="{DynamicResource MutedInk}" Data="M0,0 L4,5 L8,0 Z"/>
+        <Path x:Name="Arrow" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-16,0" Width="8" Height="5" Stretch="Fill" Fill="{DynamicResource MutedInk}" Data="M0,0 L4,5 L8,0 Z"/>
        </Border>
        <ControlTemplate.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Box" Property="Background" Value="{DynamicResource HoverSheet}"/><Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Accent}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Box" Property="Background" Value="{DynamicResource HoverSheet}"/><Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Accent}"/></Trigger>
        </ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
      </ToggleButton>
+     <Border x:Name="ComboFocus" Margin="2" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Accent}" IsHitTestVisible="False" Visibility="Collapsed"/>
      <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,5,26,5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
      <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
-      <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" Margin="0,3,0,0" Background="{DynamicResource Sheet}" BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="6" Padding="2">
+      <Border MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" Margin="4,4,6,8" Background="{DynamicResource PopupSurface}" BorderBrush="{DynamicResource PopupEdge}" BorderThickness="1" CornerRadius="7" Padding="3">
+       <Border.Effect><DropShadowEffect Color="{DynamicResource ShadowColor}" BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.28"/></Border.Effect>
        <ScrollViewer CanContentScroll="True" MaxHeight="240"><ItemsPresenter/></ScrollViewer>
       </Border>
      </Popup>
     </Grid>
     <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="ComboFocus" Property="Visibility" Value="Visible"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ContextMenu">
-   <Setter Property="Background" Value="{DynamicResource Sheet}"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+   <Setter Property="Background" Value="{DynamicResource PopupSurface}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource PopupEdge}"/>
    <Setter Property="BorderThickness" Value="1"/>
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
    <Setter Property="Padding" Value="4"/>
+   <Setter Property="HasDropShadow" Value="False"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
-    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+    <Border Margin="4,3,6,8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+     <Border.Effect><DropShadowEffect Color="{DynamicResource ShadowColor}" BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.28"/></Border.Effect>
      <ItemsPresenter/>
     </Border>
    </ControlTemplate></Setter.Value></Setter>
@@ -451,49 +494,51 @@
       </Grid></StackPanel></Button></UniformGrid>
    <Border Style="{StaticResource Panel}" Padding="16,13" Margin="0,17,0,0"><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Border Width="34" Height="34" CornerRadius="9" Background="{DynamicResource SoftFill}" Margin="0,0,11,0" VerticalAlignment="Top"><Path Stroke="{DynamicResource HeaderInk}" StrokeThickness="1.55" StrokeLineJoin="Round" Data="M8,1 L14,3 V8 Q14,12 8,15 Q2,12 2,8 V3 Z M5,8 L7,10 L11,6" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center"><WrapPanel><TextBlock FontWeight="Bold" Foreground="{DynamicResource Ink}" Text="项目自检" Margin="0,0,12,0"/><TextBlock x:Name="CheckResult" FontSize="12" Foreground="{DynamicResource MutedInk}" Text="—"/></WrapPanel><TextBlock x:Name="Warnings" Style="{StaticResource QuietType}" FontSize="12" Foreground="{DynamicResource Caution}" Margin="0,3,5,0" Visibility="Collapsed"/></StackPanel>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><WrapPanel><TextBlock FontWeight="Bold" Foreground="{DynamicResource Ink}" Text="项目自检" Margin="0,0,12,0"/><TextBlock x:Name="CheckResult" FontSize="12" Foreground="{DynamicResource MutedInk}" Text="—"/></WrapPanel><Border x:Name="WarningsBox" Background="{DynamicResource CautionWash}" BorderBrush="{DynamicResource CautionEdge}" BorderThickness="1" CornerRadius="7" Padding="10,6" Margin="0,7,10,0" Visibility="Collapsed"><TextBlock x:Name="Warnings" Style="{StaticResource QuietType}" FontSize="12" Foreground="{DynamicResource Caution}" Visibility="Collapsed"/></Border></StackPanel>
     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="Report" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LinkButton}" Content="查看报告" Margin="0,0,5,0"/><Button x:Name="Check" ToolTipService.ShowOnDisabled="True" Content="运行自检"/></StackPanel>
    </Grid></Border>
   </StackPanel></ScrollViewer>
   <Grid x:Name="Ledger" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <StackPanel Margin="0,0,0,16"><TextBlock Style="{StaticResource Heading}" Text="迁移台账"/><TextBlock Style="{StaticResource QuietType}" Text="逐条查看大号关注、小号取关和核验备注。" Margin="1,2,0,0"/></StackPanel>
    <Border Grid.Row="1" Style="{StaticResource Panel}" Padding="0"><Grid Margin="9"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <DockPanel Margin="6,4,6,13"><TextBlock x:Name="MatchCount" DockPanel.Dock="Right" Style="{StaticResource QuietType}" VerticalAlignment="Center" Margin="12,0,0,0"/><Button x:Name="ResetHeld" DockPanel.Dock="Right" VerticalAlignment="Center" Content="重置异常项" Margin="8,0,0,0" Padding="10,4" ToolTipService.ShowOnDisabled="True" ToolTip="将身份待核对、复查失败或待人工复核的记录重新放回待处理队列"/><CheckBox x:Name="PendingOnly" DockPanel.Dock="Right" VerticalAlignment="Center" Content="仅待处理" Margin="10,0"/><ComboBox x:Name="StatusFilter" DockPanel.Dock="Right" Width="106" VerticalAlignment="Center" Margin="8,0,0,0" SelectedIndex="0" AutomationProperties.Name="按状态筛选" ToolTip="按迁移状态筛选台账"><ComboBoxItem Content="全部状态" Tag="all"/><ComboBoxItem Content="仅待处理" Tag="pending"/><ComboBoxItem Content="受限与异常" Tag="held"/><ComboBoxItem Content="已完成" Tag="done"/></ComboBox><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource QuietType}" Text="搜索" Margin="0,0,8,0"/><Grid Width="232"><TextBox x:Name="Search" Padding="10,7,28,7" AutomationProperties.Name="搜索昵称、抖音号、状态或备注" ToolTip="输入编号、昵称、抖音号、状态或备注（Ctrl+F 快捷聚焦）"/><TextBlock x:Name="SearchHint" Text="编号、昵称、抖音号、状态或备注" Foreground="{DynamicResource MutedInk}" Opacity=".68" FontSize="12" Margin="11,0,28,0" IsHitTestVisible="False" VerticalAlignment="Center"/><Button x:Name="ClearSearch" Content="×" Style="{StaticResource LinkButton}" Padding="5,1" FontSize="15" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0" Visibility="Collapsed" ToolTip="清除搜索词" AutomationProperties.Name="清除搜索词"/></Grid></StackPanel></DockPanel>
-    <DataGrid Grid.Row="1" Foreground="{DynamicResource Ink}" x:Name="Rows" HorizontalScrollBarVisibility="Auto" CanUserAddRows="False" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Rule}" AlternatingRowBackground="{DynamicResource AltRow}" RowBackground="{DynamicResource Sheet}" Background="{DynamicResource Sheet}" BorderThickness="0" SelectionMode="Single" RowHeight="36">
-     <DataGrid.Resources>
-      <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/>
-     </DataGrid.Resources>
-     <DataGrid.Template><ControlTemplate TargetType="DataGrid">
-      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-       <ScrollViewer x:Name="DG_ScrollViewer" Focusable="False">
-        <ScrollViewer.Template><ControlTemplate TargetType="ScrollViewer">
-         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter" Grid.Column="0" Background="{DynamicResource SoftFill}"/>
-          <Border Grid.Column="1" Grid.Row="0" Background="{DynamicResource SoftFill}"/>
-          <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Column="0" Grid.Row="1" CanContentScroll="{TemplateBinding CanContentScroll}"/>
-          <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Grid.Row="1" Orientation="Vertical" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
-          <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Column="0" Grid.Row="2" Orientation="Horizontal" Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}" Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
-          <Border Grid.Column="1" Grid.Row="2" Background="{DynamicResource ScrollTrack}"/>
-         </Grid>
-        </ControlTemplate></ScrollViewer.Template>
-        <ItemsPresenter/>
-       </ScrollViewer>
-      </Border>
-     </ControlTemplate></DataGrid.Template>
-     <DataGrid.ContextMenu>
-      <ContextMenu>
-       <MenuItem x:Name="CopyRowNick" Header="复制昵称"/>
-       <MenuItem x:Name="CopyRowAccount" Header="复制抖音号"/>
-       <MenuItem x:Name="CopyRowSummary" Header="复制本行摘要"/>
-      </ContextMenu>
-     </DataGrid.ContextMenu>
-     <DataGrid.Columns><DataGridTextColumn Header="编号" Binding="{Binding Id}" Width="60"/><DataGridTextColumn Header="昵称" Binding="{Binding Name}" Width="1.25*"/><DataGridTextColumn Header="抖音号" Binding="{Binding Account}" Width="1.1*"/>
-      <DataGridTemplateColumn Header="大号" SortMemberPath="MainLabel" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource MainBadgeBorder}"><TextBlock Style="{StaticResource MainBadgeText}" Text="{Binding MainLabel}"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-      <DataGridTemplateColumn Header="小号" SortMemberPath="AltLabel" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource AltBadgeBorder}"><TextBlock Style="{StaticResource AltBadgeText}" Text="{Binding AltLabel}"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-      <DataGridTextColumn Header="备注" Binding="{Binding Note}" Width="1.6*"/></DataGrid.Columns>
-    </DataGrid>
+    <DockPanel Margin="6,4,6,13"><TextBlock x:Name="MatchCount" DockPanel.Dock="Right" Style="{StaticResource QuietType}" VerticalAlignment="Center" Margin="12,0,0,0"/><Button x:Name="ResetHeld" DockPanel.Dock="Right" VerticalAlignment="Center" Content="重置异常项" Margin="8,0,0,0" Padding="10,4" ToolTipService.ShowOnDisabled="True" ToolTip="将身份待核对、复查失败或待人工复核的记录重新放回待处理队列"/><CheckBox x:Name="PendingOnly" DockPanel.Dock="Right" VerticalAlignment="Center" Content="仅待处理" Margin="10,0"/><ComboBox x:Name="StatusFilter" DockPanel.Dock="Right" Width="106" VerticalAlignment="Center" Margin="8,0,0,0" SelectedIndex="0" AutomationProperties.Name="按状态筛选" ToolTip="按迁移状态筛选台账"><ComboBoxItem Content="全部状态" Tag="all"/><ComboBoxItem Content="仅待处理" Tag="pending"/><ComboBoxItem Content="受限与异常" Tag="held"/><ComboBoxItem Content="已完成" Tag="done"/></ComboBox><Grid Margin="0,0,12,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MinWidth="150" MaxWidth="260"/></Grid.ColumnDefinitions><TextBlock Grid.Column="0" Style="{StaticResource QuietType}" Text="搜索" Margin="0,0,8,0"/><Grid Grid.Column="1"><TextBox x:Name="Search" Padding="10,7,28,7" AutomationProperties.Name="搜索昵称、抖音号、状态或备注" ToolTip="输入编号、昵称、抖音号、状态或备注（Ctrl+F 快捷聚焦，Esc 清除）"/><TextBlock x:Name="SearchHint" Text="编号、昵称、抖音号、状态或备注" Foreground="{DynamicResource MutedInk}" Opacity=".68" FontSize="12" Margin="11,0,28,0" IsHitTestVisible="False" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><Button x:Name="ClearSearch" Content="×" Style="{StaticResource LinkButton}" Padding="5,1" FontSize="15" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0" Visibility="Collapsed" ToolTip="清除搜索词" AutomationProperties.Name="清除搜索词"/></Grid></Grid></DockPanel>
+    <Border Grid.Row="1" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="8" Background="{DynamicResource Sheet}" Padding="1">
+     <DataGrid Foreground="{DynamicResource Ink}" x:Name="Rows" HorizontalScrollBarVisibility="Auto" CanUserAddRows="False" IsReadOnly="True" AutoGenerateColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Rule}" AlternatingRowBackground="{DynamicResource AltRow}" RowBackground="{DynamicResource Sheet}" Background="{DynamicResource Sheet}" BorderThickness="0" SelectionMode="Single" RowHeight="36">
+      <DataGrid.Resources>
+       <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/>
+      </DataGrid.Resources>
+      <DataGrid.Template><ControlTemplate TargetType="DataGrid">
+       <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+        <ScrollViewer x:Name="DG_ScrollViewer" Focusable="False">
+         <ScrollViewer.Template><ControlTemplate TargetType="ScrollViewer">
+          <Grid>
+           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+           <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter" Grid.Column="0" Background="{DynamicResource SoftFill}"/>
+           <Border Grid.Column="1" Grid.Row="0" Background="{DynamicResource SoftFill}" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1"/>
+           <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Column="0" Grid.Row="1" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+           <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Grid.Row="1" Orientation="Vertical" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+           <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Column="0" Grid.Row="2" Orientation="Horizontal" Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}" Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+           <Border Grid.Column="1" Grid.Row="2" Background="{DynamicResource ScrollTrack}"/>
+          </Grid>
+         </ControlTemplate></ScrollViewer.Template>
+         <ItemsPresenter/>
+        </ScrollViewer>
+       </Border>
+      </ControlTemplate></DataGrid.Template>
+      <DataGrid.ContextMenu>
+       <ContextMenu>
+        <MenuItem x:Name="CopyRowNick" Header="复制昵称"/>
+        <MenuItem x:Name="CopyRowAccount" Header="复制抖音号"/>
+        <MenuItem x:Name="CopyRowSummary" Header="复制本行摘要"/>
+       </ContextMenu>
+      </DataGrid.ContextMenu>
+      <DataGrid.Columns><DataGridTextColumn Header="编号" Binding="{Binding Id}" Width="60"/><DataGridTextColumn Header="昵称" Binding="{Binding Name}" Width="1.25*"/><DataGridTextColumn Header="抖音号" Binding="{Binding Account}" Width="1.1*"/>
+       <DataGridTemplateColumn Header="大号" SortMemberPath="MainLabel" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource MainBadgeBorder}"><TextBlock Style="{StaticResource MainBadgeText}" Text="{Binding MainLabel}"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="小号" SortMemberPath="AltLabel" Width="100"><DataGridTemplateColumn.CellTemplate><DataTemplate><Border Style="{StaticResource AltBadgeBorder}"><TextBlock Style="{StaticResource AltBadgeText}" Text="{Binding AltLabel}"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTextColumn Header="备注" Binding="{Binding Note}" Width="1.6*"/></DataGrid.Columns>
+     </DataGrid>
+    </Border>
     <TextBlock x:Name="LedgerEmpty" Grid.Row="1" Style="{StaticResource QuietType}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" Margin="20,40,20,20"/>
    </Grid></Border>
   </Grid>
@@ -501,7 +546,7 @@
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.65*"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
     <Border Style="{StaticResource Panel}" Padding="21" VerticalAlignment="Top" Margin="0,0,12,0"><StackPanel>
      <TextBlock Style="{StaticResource H2}" Text="从文件取关"/><TextBlock Style="{StaticResource QuietType}" Margin="0,4,0,18" Text="已有 TXT 或 CSV 名单可在此导入。日常审阅可直接在画廊点「待取关」核对并执行。"/>
-     <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Text="决定名单" Margin="0,0,0,6"/><DockPanel><Button x:Name="Browse" DockPanel.Dock="Right" Margin="7,0,0,0" Content="选择文件…"/><Grid><TextBox x:Name="ListFile" AllowDrop="True" AutomationProperties.Name="名单路径" ToolTip="选择或拖入 TXT、TSV 或 CSV 文件"/><TextBlock x:Name="ListFileHint" Text="选择或拖入 TXT、TSV、CSV 名单文件" Foreground="{DynamicResource MutedInk}" Opacity=".68" FontSize="12" Margin="11,0,10,0" IsHitTestVisible="False" VerticalAlignment="Center"/></Grid></DockPanel>
+     <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Text="决定名单" Margin="0,0,0,6"/><DockPanel><Button x:Name="Browse" DockPanel.Dock="Right" Margin="7,0,0,0" Content="选择文件…"/><Grid><TextBox x:Name="ListFile" Padding="10,7,28,7" AllowDrop="True" AutomationProperties.Name="名单路径" ToolTip="选择或拖入 TXT、TSV 或 CSV 文件"/><TextBlock x:Name="ListFileHint" Text="选择或拖入 TXT、TSV、CSV 名单文件" Foreground="{DynamicResource MutedInk}" Opacity=".68" FontSize="12" Margin="11,0,28,0" IsHitTestVisible="False" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><Button x:Name="ClearListFile" Content="×" Style="{StaticResource LinkButton}" Padding="5,1" FontSize="15" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,3,0" Visibility="Collapsed" ToolTip="清除名单路径" AutomationProperties.Name="清除名单路径"/></Grid></DockPanel>
      <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource Ink}" Text="处理上限" Margin="0,17,0,6"/><WrapPanel><TextBox x:Name="Limit" Width="73" AutomationProperties.Name="处理数量上限"/><TextBlock Style="{StaticResource QuietType}" Text="个账号，留空处理全部候选" Margin="9,0,0,0"/></WrapPanel>
      <Border Height="1" Background="{DynamicResource Edge}" Margin="0,21,0,14"/><WrapPanel><Button x:Name="Preview" ToolTipService.ShowOnDisabled="True" Style="{StaticResource Primary}" Content="本地预览" Margin="0,0,7,5"/><Button x:Name="Dry" ToolTipService.ShowOnDisabled="True" Content="在线核对" Margin="0,0,7,5"/><Button x:Name="ImportKeep" Content="导入保留项…" ToolTipService.ShowOnDisabled="True" Margin="0,0,7,5" ToolTip="将名单中标为「保留」的账号加入永久保留名单"/><Button x:Name="Execute" ToolTipService.ShowOnDisabled="True" Style="{StaticResource DangerButton}" Content="执行取关…" Margin="0,0,0,5"/></WrapPanel>
     </StackPanel></Border>
@@ -509,20 +554,26 @@
      <TextBlock Style="{StaticResource H2}" Text="增量迁移"/><TextBlock Style="{StaticResource QuietType}" Text="先确认大号已关注，再由小号取关。" Margin="0,4,0,13"/>
      <Grid Margin="0,0,0,13"><Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <Canvas Width="20" Height="61"><Line X1="7" X2="7" Y1="12" Y2="48" Stroke="{DynamicResource Edge}" StrokeThickness="1.5"/><Ellipse Canvas.Left="3" Canvas.Top="9" Width="8" Height="8" Fill="{DynamicResource SoftAccent}"/><Ellipse Canvas.Left="3" Canvas.Top="44" Width="8" Height="8" Fill="{DynamicResource Accent}"/></Canvas>
-      <StackPanel Grid.Column="1"><TextBlock Foreground="{DynamicResource Ink}"><Run Foreground="{DynamicResource MutedInk}" FontSize="12">来源 · 小号　</Run><Run x:Name="AltOwner" FontFamily="Segoe UI" FontWeight="SemiBold">尚未绑定</Run></TextBlock><TextBlock Foreground="{DynamicResource Ink}" Margin="0,14,0,0"><Run Foreground="{DynamicResource MutedInk}" FontSize="12">目标 · 大号　</Run><Run x:Name="MainOwner" FontFamily="Segoe UI" FontWeight="SemiBold">尚未绑定</Run></TextBlock></StackPanel>
+      <StackPanel Grid.Column="1"><TextBlock x:Name="AltOwnerLine" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"><Run Foreground="{DynamicResource MutedInk}" FontSize="12">来源 · 小号　</Run><Run x:Name="AltOwner" FontFamily="Segoe UI" FontWeight="SemiBold">尚未绑定</Run></TextBlock><TextBlock x:Name="MainOwnerLine" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis" Margin="0,14,0,0"><Run Foreground="{DynamicResource MutedInk}" FontSize="12">目标 · 大号　</Run><Run x:Name="MainOwner" FontFamily="Segoe UI" FontWeight="SemiBold">尚未绑定</Run></TextBlock></StackPanel>
      </Grid><WrapPanel><Button x:Name="Transfer" ToolTipService.ShowOnDisabled="True" Content="开始增量迁移…" Margin="0,0,7,5"/><Button x:Name="BindMain" ToolTipService.ShowOnDisabled="True" Content="登录 / 绑定大号…" Style="{StaticResource LinkButton}" Margin="0,0,4,5" ToolTip="打开大号浏览器登录、核实登录态或首次绑定大号"/><Button x:Name="BindAlt" ToolTipService.ShowOnDisabled="True" Content="登录 / 绑定小号…" Style="{StaticResource LinkButton}" Margin="0,0,0,5" ToolTip="打开小号浏览器登录、核实登录态或首次绑定小号"/></WrapPanel>
     </StackPanel></Border><Border Style="{StaticResource Panel}" Padding="18" Margin="0,12,0,0"><StackPanel><TextBlock Style="{StaticResource H2}" Text="取关登记与保留"/><TextBlock Style="{StaticResource QuietType}" Margin="0,4,0,12"><Run Text="比对大号关注列表，检查重新关注的账号。当前永久保留 "/><Run x:Name="KeepCount" FontWeight="SemiBold" Text="—"/><Run Text=" 人。"/></TextBlock><WrapPanel><Button x:Name="Registry" ToolTipService.ShowOnDisabled="True" Content="刷新登记表" Margin="0,0,8,5"/><Button x:Name="ViewKeep" ToolTipService.ShowOnDisabled="True" Content="查看保留名单" Style="{StaticResource LinkButton}" Margin="0,0,8,5" ToolTip="在任务记录中列出全部永久保留账号"/><Button x:Name="AcceptRefollow" Content="确认重关并移出登记…" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed" Margin="0,0,0,5"/></WrapPanel></StackPanel></Border></StackPanel>
    </Grid></StackPanel></ScrollViewer>
   <Grid x:Name="Log" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <StackPanel Margin="0,0,0,16"><TextBlock Style="{StaticResource Heading}" Text="任务记录"/><TextBlock Style="{StaticResource QuietType}" Text="本次启动以来的执行输出与错误详情。" Margin="1,2,0,0"/></StackPanel>
-   <Border Grid.Row="1" Background="{DynamicResource LogRim}" CornerRadius="11" Padding="16,12"><DockPanel><DockPanel DockPanel.Dock="Top" Margin="0,0,0,10"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button x:Name="CopyLog" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LogToolButton}" Content="复制记录" Margin="0,0,6,0"/><Button x:Name="ClearLog" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LogToolButton}" Content="清空"/></StackPanel><StackPanel Orientation="Horizontal"><Path Stroke="{DynamicResource LogAccent}" StrokeThickness="1.6" Data="M1,2 L6,7 L1,12 M9,12 H15" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Foreground="{DynamicResource LogInk}" FontWeight="SemiBold" Text="执行输出"/></StackPanel></DockPanel><Grid>
+   <Border Grid.Row="1" Background="{DynamicResource LogRim}" BorderBrush="{DynamicResource LogRimEdge}" BorderThickness="1" CornerRadius="11" Padding="16,12">
+    <Border.Resources>
+     <SolidColorBrush x:Key="ScrollTrack" Color="#1F1B18"/>
+     <SolidColorBrush x:Key="ScrollThumb" Color="#594C42"/>
+     <SolidColorBrush x:Key="ScrollThumbHover" Color="#756457"/>
+    </Border.Resources>
+    <DockPanel><DockPanel DockPanel.Dock="Top" Margin="0,0,0,10"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button x:Name="CopyLog" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LogToolButton}" Content="复制记录" Margin="0,0,6,0"/><Button x:Name="ClearLog" ToolTipService.ShowOnDisabled="True" Style="{StaticResource LogToolButton}" Content="清空"/></StackPanel><StackPanel Orientation="Horizontal"><Path Stroke="{DynamicResource LogAccent}" StrokeThickness="1.6" Data="M1,2 L6,7 L1,12 M9,12 H15" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Foreground="{DynamicResource LogInk}" FontWeight="SemiBold" Text="执行输出"/></StackPanel></DockPanel><Grid>
     <TextBox x:Name="Output" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Background="{DynamicResource LogField}" Foreground="{DynamicResource LogInk}" BorderThickness="0" FontFamily="Consolas, Microsoft YaHei UI" FontSize="13" Padding="13"/>
     <TextBlock IsHitTestVisible="False" x:Name="LogEmpty" Text="运行任务后，输出将在这里显示。" Margin="15" VerticalAlignment="Top" Foreground="{DynamicResource LogMuted}"/>
    </Grid></DockPanel></Border>
   </Grid>
  </Grid>
  <Border Grid.Row="2" Background="{DynamicResource HeaderPaper}" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,0" Padding="23,3"><DockPanel>
-  <Button x:Name="Stop" DockPanel.Dock="Right" IsEnabled="False" Visibility="Collapsed" Margin="8,0,0,0" Padding="10,3" Content="中止任务" Foreground="{DynamicResource Danger}"/>
+  <Button x:Name="Stop" DockPanel.Dock="Right" Style="{StaticResource DangerButton}" IsEnabled="False" Visibility="Collapsed" Margin="8,0,0,0" Padding="10,3" Content="中止任务"/>
   <Button x:Name="ShowLog" DockPanel.Dock="Right" Content="查看记录　›" Style="{StaticResource LinkButton}" Padding="8,2"/>
   <Ellipse x:Name="StatusDot" DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource SageInk}" Margin="0,0,8,0"/>
   <TextBlock x:Name="Status" FontSize="12" Foreground="{DynamicResource MutedInk}" Text="就绪" TextTrimming="CharacterEllipsis"/>

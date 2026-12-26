@@ -20,17 +20,18 @@ const keepSet = new Set(kp.keeps.map((k) => k.sec_uid));
 const pendSet = new Set((Array.isArray(pend?.pending) ? pend.pending : []).map((p) => p?.sec_uid).filter(Boolean));
 
 const asOf = snapshotTime(snap);
-const priorRaw = readJson('data/snapshot_previous.json')?.accounts;
-const priorAccounts = isPlainObject(priorRaw) ? priorRaw : {};
+const priorRaw = readJson('data/snapshot_previous.json');
+const priorAccounts = isValidSnapshot(priorRaw) ? priorRaw.accounts : {};
 const GROUP_RANK = { s3090: 0, s90180: 1, s180: 2, unknown: 3 };
 const data = [];
 let excludedBanned = 0;
 for (const [sec, a] of Object.entries(snap.accounts)) {
+  const prior = Object.hasOwn(priorAccounts, sec) ? priorAccounts[sec] : undefined;
   if (bannedSet.has(sec)) {
-    if (staleAtSnapshot(a, asOf, verified.get(sec), priorAccounts[sec])) excludedBanned++;
+    if (staleAtSnapshot(a, asOf, verified.get(sec), prior)) excludedBanned++;
     continue;
   }
-  const activity = staleAtSnapshot(a, asOf, verified.get(sec),priorAccounts[sec]);
+  const activity = staleAtSnapshot(a, asOf, verified.get(sec), prior);
   if (!activity) continue;
   const { gap, group, dateStr } = activity;
   const tags = [];

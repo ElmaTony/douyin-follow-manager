@@ -24,6 +24,7 @@ function addEvidence(rows, key, protectedIds) {
   if (!isValidSnapshot(snap)) throw new Error('画廊缺少或损坏关注快照');
   const previous = readJson('data/snapshot_previous.json');
   const hasPrevious = isValidSnapshot(previous);
+  const prevAccounts = hasPrevious ? previous.accounts : {};
   const priorTime = hasPrevious ? snapshotTime(previous) : null;
   const asOf = snapshotTime(snap);
   const banRaw = readJson('data/ban_latest.json', []);
@@ -36,9 +37,10 @@ function addEvidence(rows, key, protectedIds) {
   const membership = new Map(), union = [];
   for (const [sec, account] of Object.entries(snap.accounts)) {
     const check = verified.get(sec), banned = check?.status === 'banned';
+    const prevAcc = Object.hasOwn(prevAccounts, sec) ? prevAccounts[sec] : undefined;
     const works = Number.isInteger(check?.works_fresh) ? check.works_fresh : account.works;
     const low = works == null || works < 20;
-    const activity = !banned && staleAtSnapshot(account,asOf,check,previous?.accounts?.[sec]);
+    const activity = !banned && staleAtSnapshot(account,asOf,check,prevAcc);
     const change = !banned && changes.get(sec);
     const reasons = {};
     if (low) reasons.review_state_v2 = lowWorksUncertainty(account,check) ||
@@ -55,7 +57,7 @@ function addEvidence(rows, key, protectedIds) {
     const account = snap.accounts[row.sec_uid];
     if (!account) continue;
     const check = verified.get(row.sec_uid), banned = check?.status === 'banned';
-    const old = previous?.accounts?.[row.sec_uid];
+    const old = hasPrevious && Object.hasOwn(prevAccounts, row.sec_uid) ? prevAccounts[row.sec_uid] : null;
     row.changes = [];
     row.changeFacts = [];
     if (hasPrevious && !old) row.changes.push('新增关注');
@@ -126,10 +128,12 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
   const receipts = isPlainObject(regEntries)
     ? Object.fromEntries(Object.entries(regEntries).filter(([,e])=>e?.verified_at).map(([sec,e])=>[sec,{at:e.verified_at,rev:e.review_revision}]))
     : {};
-  const payload = JSON.stringify({ data, union, receipts, sharedDecisions: true, key, rowKey, groups, presetKeep, protectedIds, filters, snapshotAt, timeZone }).replaceAll('<', '\\u003c');
+  const desktopThemeRaw = readJson('data/ui_prefs.json')?.theme;
+  const defaultTheme = desktopThemeRaw === 'light' || desktopThemeRaw === 'dark' ? desktopThemeRaw : 'auto';
+  const payload = JSON.stringify({ data, union, receipts, sharedDecisions: true, key, rowKey, groups, presetKeep, protectedIds, filters, snapshotAt, timeZone, defaultTheme }).replaceAll('<', '\\u003c');
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">${templateTag}<meta name="guanxu-count" content="${data.length}"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · 关注审阅</title><script>(function(){try{var p=localStorage.getItem('guanxu:theme:'+new URL('.',location.href).href);if(p==='light'||p==='dark')document.documentElement.dataset.theme=p;}catch(e){}})();</script><style>${css}</style></head>
+<meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} · 关注审阅</title><script>(function(){try{var p=localStorage.getItem('guanxu:theme:'+new URL('.',location.href).href);var m=(p==='light'||p==='dark'||p==='auto')?p:'${defaultTheme}';if(m==='light'||m==='dark')document.documentElement.dataset.theme=m;}catch(e){var d='${defaultTheme}';if(d==='light'||d==='dark')document.documentElement.dataset.theme=d;}})();</script><style>${css}</style></head>
 <body>
 <header class="mast"><div class="wrap mast-inner">
   <span class="brand"><i class="brandmark" aria-hidden="true"></i>关注审阅</span>

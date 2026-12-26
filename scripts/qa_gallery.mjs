@@ -410,6 +410,25 @@ try {
   assert.equal(await page.locator('#themeToggle').getAttribute('data-mode'), 'auto');
   await syncThemePage.waitForFunction(() => !document.documentElement.dataset.theme);
   await syncThemePage.close();
+  // 验证 localStorage 不可写时主题切换按钮仍可循环而不卡死
+  const themeCycleFallback = await page.evaluate(() => {
+    const origSet = Storage.prototype.setItem;
+    const origRemove = Storage.prototype.removeItem;
+    Storage.prototype.setItem = () => { throw new Error('blocked'); };
+    Storage.prototype.removeItem = () => { throw new Error('blocked'); };
+    try {
+      const modes = [];
+      for (let i = 0; i < 3; i++) {
+        document.getElementById('themeToggle').click();
+        modes.push(document.getElementById('themeToggle').dataset.mode);
+      }
+      return modes;
+    } finally {
+      Storage.prototype.setItem = origSet;
+      Storage.prototype.removeItem = origRemove;
+    }
+  });
+  assert.equal(new Set(themeCycleFallback).size, 3, '存储受限时主题按钮仍应正常三态循环');
   if (output) await page.screenshot({path:path.join(output, 'qa_gallery.png')});
   await page.emulateMedia({colorScheme:'dark'});
   await page.setViewportSize({width:390,height:844});
@@ -449,9 +468,17 @@ try {
     await page.keyboard.press('ArrowLeft');
     await page.locator('.slide img.active').dblclick();
     assert.ok(await page.locator('#lbZoom').isVisible());
-    // 验证灯箱键盘快捷键 0 重置缩放
+    // 验证灯箱键盘快捷键 0 重置缩放以及小步触控板滚轮放大不被 1.05 死锁弹回
     await page.keyboard.press('0');
     assert.ok(!await page.locator('#lbZoom').isVisible(), '按 0 应重置缩放');
+    const viewBox = await page.locator('#lbView').boundingBox();
+    assert.ok(viewBox);
+    await page.mouse.move(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height / 2);
+    await page.mouse.wheel(0, -10);
+    await page.waitForTimeout(40);
+    assert.ok(await page.evaluate(() => lb.scale > 1), '高精度触控板小步滚轮应能平滑脱离 100% 放大');
+    await page.keyboard.press('0');
+    assert.ok(!await page.locator('#lbZoom').isVisible(), '按 0 应再次重置缩放');
     await page.locator('.slide img.active').dblclick();
     assert.ok(await page.locator('#lbZoom').isVisible());
     // 放大拖拽移出图片后松手，下一次单击背景仍可正常缩小而不会被残留的 lb.moved 吞掉。
@@ -505,6 +532,35 @@ try {
     await settleDecisions(page);
     assert.equal(await page.evaluate(() => markOf('triple-a')), '', '灯箱按 Z 应撤销取关标记');
     await page.keyboard.press('Escape');
+    // 验证列表页 Z 快捷键撤销与改名卡片不出现重复改名徽章
+    await firstCard.locator('.b-keep').click();
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => markOf('triple-a')), 'keep');
+    await page.evaluate(() => document.body.focus());
+    await page.keyboard.press('z');
+    await settleDecisions(page);
+    assert.equal(await page.evaluate(() => markOf('triple-a')), '', '列表页按 Z 应撤销上次标记');
+    const renameBadges = await firstCard.locator('.badges span').evaluateAll(els => els.map(e => e.textContent).filter(t => t.includes('较上次')));
+    assert.equal(renameBadges.length, 1, '改名卡片不应出现重复的较上次改名徽章');
+    // 验证跨页 storage 快速同步不抢占搜索框焦点，且灯箱当前账号被另一页筛除时自动关闭
+    const tabB = await context.newPage();
+    await tabB.goto(url(target), { waitUntil: 'domcontentloaded' });
+    await page.locator('#markFilter').selectOption('none');
+    await page.locator('#search').focus();
+    await tabB.locator('.card[data-sec="triple-a"] .b-keep').click();
+    await settleDecisions(tabB);
+    await page.waitForFunction(() => !document.querySelector('.card[data-sec="triple-a"]'));
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'search', '跨页同步移除卡片不得抢占本页搜索框焦点');
+    await page.locator('.card[data-sec="triple-b"] .cover').first().click();
+    assert.equal(await page.locator('#lb').evaluate(el => el.open), true);
+    await tabB.locator('.card[data-sec="triple-b"] .b-keep').click();
+    await settleDecisions(tabB);
+    await page.waitForFunction(() => !document.getElementById('lb').open);
+    await tabB.locator('.card[data-sec="triple-a"] .b-reset').click();
+    await tabB.locator('.card[data-sec="triple-b"] .b-reset').click();
+    await settleDecisions(tabB);
+    await tabB.close();
+    await page.locator('#markFilter').selectOption('all');
   }
   // 打开灯箱期间通过 hashchange 跳转单人定位时应关闭灯箱并保持原有排序。
   const targetCfg = await page.locator('#gallery-data').evaluate(el => JSON.parse(el.textContent));

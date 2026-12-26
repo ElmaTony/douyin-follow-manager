@@ -26,10 +26,14 @@ const counts = {
   重新发布可见作品: 0, 进入停更观察: 0, 最新可见日期回退: 0, 列表作品数升至20部以上: 0, 列表作品数降至20部以下: 0,
 };
 for (const sec of new Set([...Object.keys(latest.accounts), ...Object.keys(old.accounts)])) {
-  const a = old.accounts[sec], b = latest.accounts[sec], changes = [];
+  const a = Object.hasOwn(old.accounts, sec) ? old.accounts[sec] : null;
+  const b = Object.hasOwn(latest.accounts, sec) ? latest.accounts[sec] : null;
+  const changes = [];
   if (!a || !b) changes.push(b ? '新增' : '移出');
   else {
-    if (a.nickname && b.nickname && a.nickname.normalize('NFKC').trim() !== b.nickname.normalize('NFKC').trim()) changes.push('改名');
+    const oldNick = String(a.nickname ?? '').normalize('NFKC').trim();
+    const newNick = String(b.nickname ?? '').normalize('NFKC').trim();
+    if (oldNick && newNick && oldNick !== newNick) changes.push('改名');
     if (String(a.douyin_id ?? '') !== String(b.douyin_id ?? '')) changes.push('抖音号变化');
     if (a.works != null && b.works != null && a.works !== b.works) changes.push('作品数变化');
     const older = recentPost(a), now = recentPost(b);

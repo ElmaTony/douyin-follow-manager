@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -24,7 +25,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.6.1.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -72,13 +73,25 @@ namespace FollowDesk {
         public string mainOwner {get;set;} public string altOwner {get;set;}
         public int? registry {get;set;} public int refollowAlerts {get;set;} public int? keepCount {get;set;} public string[] warnings {get;set;}
     }
+    internal sealed class BulkObservableCollection<T> : ObservableCollection<T> {
+        internal void ResetWith(IEnumerable<T> items) {
+            CheckReentrancy();
+            Items.Clear();
+            if(items!=null) {
+                foreach(var item in items) Items.Add(item);
+            }
+            OnPropertyChanged(new PropertyChangedEventArgs("Count"));
+            OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        }
+    }
     internal sealed class Desk {
         public readonly Window Window;
         readonly string root;
         readonly TaskRunner runner, reader, galleryRunner;
         readonly ThemeManager theme;
         readonly ConcurrentQueue<string> lines = new ConcurrentQueue<string>();
-        readonly ObservableCollection<LedgerRow> ledgerItems = new ObservableCollection<LedgerRow>();
+        readonly BulkObservableCollection<LedgerRow> ledgerItems = new BulkObservableCollection<LedgerRow>();
         readonly ListCollectionView ledgerView;
         readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(120) };
         readonly DispatcherTimer copyResetTimer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(1600) };
@@ -143,16 +156,27 @@ namespace FollowDesk {
                 if(dialog.ShowDialog(Window)==true) Get<TextBox>("ListFile").Text=dialog.FileName;
             };
             var listFileBox=Get<TextBox>("ListFile");
-            listFileBox.TextChanged+=(s,e)=>Get<TextBlock>("ListFileHint").Visibility=String.IsNullOrEmpty(listFileBox.Text)?Visibility.Visible:Visibility.Collapsed;
+            listFileBox.TextChanged+=(s,e)=>{
+                bool empty=String.IsNullOrEmpty(listFileBox.Text);
+                Get<TextBlock>("ListFileHint").Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+                Get<Button>("ClearListFile").Visibility=empty?Visibility.Collapsed:Visibility.Visible;
+            };
+            Get<Button>("ClearListFile").Click+=(s,e)=>{
+                listFileBox.Clear();
+                listFileBox.Focus();
+            };
             listFileBox.PreviewDragOver+=(s,e)=>{
-                var files=e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] : null;
+                if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                var files=e.Data.GetData(DataFormats.FileDrop) as string[];
                 if(files!=null && files.Length>0 && File.Exists(files[0])) { e.Effects=DragDropEffects.Copy; }
                 else { e.Effects=DragDropEffects.None; }
                 e.Handled=true;
             };
-            listFileBox.Drop+=(s,e)=>{
+            listFileBox.PreviewDrop+=(s,e)=>{
+                if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 var files=e.Data.GetData(DataFormats.FileDrop) as string[];
-                if(files!=null && files.Length>0 && File.Exists(files[0])) { listFileBox.Text=files[0]; e.Handled=true; }
+                if(files!=null && files.Length>0 && File.Exists(files[0])) { listFileBox.Text=files[0]; }
+                e.Handled=true;
             };
             Get<Button>("Refresh").Click+=async(s,e)=>await Refresh(true);
             Get<Button>("Stop").Click+=(s,e)=>Stop(false);
@@ -186,10 +210,18 @@ namespace FollowDesk {
                     if(!File.Exists(file)) throw new IOException("请先运行项目自检。");
                     lines.Enqueue("—— 最近自检报告 ——");
                     foreach(var line in File.ReadLines(file,Encoding.UTF8)) lines.Enqueue(line);
-                    Flush(); Get<RadioButton>("NavLog").IsChecked=true;
+                    Get<RadioButton>("NavLog").IsChecked=true;
+                    Flush();
                 } catch(Exception ex) { Message(ex.Message); }
             };
-            Get<TextBox>("Search").TextChanged+=(s,e)=>Filter();
+            var searchBoxInit=Get<TextBox>("Search");
+            searchBoxInit.TextChanged+=(s,e)=>Filter();
+            searchBoxInit.PreviewKeyDown+=(s,e)=>{
+                if(e.Key==Key.Escape && !String.IsNullOrEmpty(searchBoxInit.Text)) {
+                    searchBoxInit.Clear();
+                    e.Handled=true;
+                }
+            };
             Get<Button>("ClearSearch").Click+=(s,e)=>{
                 var box=Get<TextBox>("Search");
                 box.Clear();
@@ -202,12 +234,24 @@ namespace FollowDesk {
             var rowsGrid=Get<DataGrid>("Rows");
             ledgerView=new ListCollectionView(ledgerItems) { Filter=MatchesLedgerFilter };
             rowsGrid.ItemsSource=ledgerView;
+            rowsGrid.PreviewMouseRightButtonDown+=(s,e)=>{
+                var hit=e.OriginalSource as DependencyObject;
+                while(hit!=null && !(hit is DataGridRow)) hit=VisualTreeHelper.GetParent(hit);
+                var clickedRow=hit as DataGridRow;
+                if(clickedRow!=null) {
+                    rowsGrid.SelectedItem=clickedRow.Item;
+                } else {
+                    rowsGrid.SelectedItem=null;
+                }
+            };
             Window.PreviewKeyDown+=async(s,e)=>{
                 if(e.Key==Key.F5 && !busy && !refreshing && Keyboard.Modifiers==ModifierKeys.None) {
                     e.Handled=true;
                     await Refresh(true);
                 } else if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control && Get<FrameworkElement>("Ledger").Visibility==Visibility.Visible) {
                     e.Handled=true;
+                    var combo=Get<ComboBox>("StatusFilter");
+                    if(combo!=null && combo.IsDropDownOpen) combo.IsDropDownOpen=false;
                     var searchBox=Get<TextBox>("Search");
                     searchBox.Focus();
                     searchBox.SelectAll();
@@ -300,9 +344,10 @@ namespace FollowDesk {
         void ShowProgress(LedgerRow[] rows) {
             int completed=rows==null?0:rows.Count(r=>r.Done);
             int restricted=rows==null?0:rows.Count(r=>r.Held);
+            int pending=rows==null?0:rows.Count(r=>r.Pending);
             Get<TextBlock>("CompletedCount").Text=rows==null?"—":completed.ToString("N0");
-            Get<TextBlock>("RestrictedLabel").Text="受限保留 "+(rows==null?"—":restricted.ToString());
-            Get<TextBlock>("PendingLabel").Text="待处理 "+(rows==null?"—":(rows.Length-completed-restricted).ToString());
+            Get<TextBlock>("RestrictedLabel").Text="受限保留 "+(rows==null?"—":restricted.ToString("N0"));
+            Get<TextBlock>("PendingLabel").Text="待处理 "+(rows==null?"—":pending.ToString("N0"));
             double ratio=rows==null || rows.Length==0?0:(double)completed/rows.Length;
             Get<TextBlock>("ProgressText").Text=rows==null || rows.Length==0?"—":ratio.ToString("0.#%",CultureInfo.InvariantCulture);
             Get<System.Windows.Shapes.Path>("CompleteArc").Data=RingSegment(0,ratio);
@@ -497,10 +542,10 @@ namespace FollowDesk {
             try {
                 int loginCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--login"},output,output);
                 if(stopping || closeRequested) {
-                    Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
+                    busy=false; stopping=false; Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
                 }
                 if(loginCode!=0) {
-                    Status(title+" · 失败（退出码 "+loginCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+loginCode+"）"); return;
+                    busy=false; stopping=false; Status(title+" · 失败（退出码 "+loginCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+loginCode+"）"); return;
                 }
                 Status(title+" · 正在核验登录身份");
                 var inspectLines=new ConcurrentQueue<string>();
@@ -509,24 +554,24 @@ namespace FollowDesk {
                     line=>{ inspectLines.Enqueue(line); },
                     output);
                 if(stopping || closeRequested) {
-                    Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
+                    busy=false; stopping=false; Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
                 }
                 if(inspectCode!=0) {
                     foreach(var l in inspectLines) lines.Enqueue(l);
-                    Status(title+" · 失败（退出码 "+inspectCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+inspectCode+"）"); return;
+                    busy=false; stopping=false; Status(title+" · 失败（退出码 "+inspectCode+"）"); lines.Enqueue(title+" · 失败（退出码 "+inspectCode+"）"); return;
                 }
                 string jsonLine=inspectLines.ToArray().LastOrDefault(l=>l!=null && l.TrimStart().StartsWith("{",StringComparison.Ordinal));
                 var info=jsonLine==null?null:new JavaScriptSerializer().Deserialize<AccountInspect>(jsonLine);
                 if(info==null || String.IsNullOrEmpty(info.short_id)) {
-                    Status(title+" · 失败"); lines.Enqueue("未能读取到登录账号信息，请重试。"); return;
+                    busy=false; stopping=false; Status(title+" · 失败"); lines.Enqueue("未能读取到登录账号信息，请重试。"); return;
                 }
                 if(!info.alreadyBound) {
                     string detail="检测到当前登录账号：\n昵称："+(info.nickname??"")+"\n抖音号："+(info.douyin_id??"")+"\n内部编号："+info.short_id+"\n\n确认将此账号绑定为"+label+"？";
                     if(!Confirm("确认绑定"+label+"？",detail)) {
-                        lines.Enqueue("已取消绑定"+label+"。"); Status(title+" · 已取消"); return;
+                        busy=false; stopping=false; lines.Enqueue("已取消绑定"+label+"。"); Status(title+" · 已取消"); return;
                     }
                     if(stopping || closeRequested) {
-                        Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
+                        busy=false; stopping=false; Status(title+" · 已中止"); lines.Enqueue(title+" · 已中止"); return;
                     }
                 }
                 int confirmCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--confirm",info.short_id},output,output);
@@ -644,6 +689,8 @@ namespace FollowDesk {
                     var warn=Get<TextBlock>("Warnings");
                     warn.Text="本地数据读取失败："+ex.Message;
                     warn.Visibility=Visibility.Visible;
+                    var warnBox=Get<Border>("WarningsBox");
+                    if(warnBox!=null) warnBox.Visibility=Visibility.Visible;
                     lines.Enqueue("[WARN] 本地数据读取失败："+ex.Message);
                     Flush();
                     Status("刷新本地数据 · 失败");
@@ -653,8 +700,14 @@ namespace FollowDesk {
         }
         void ShowData() {
             ShowProgress(data==null?null:data.ledger);
-            ((System.Windows.Documents.Run)Window.FindName("MainOwner")).Text=data==null || data.mainOwner==null?"尚未绑定":data.mainOwner;
-            ((System.Windows.Documents.Run)Window.FindName("AltOwner")).Text=data==null || data.altOwner==null?"尚未绑定":data.altOwner;
+            string mainOwnerText=data==null || data.mainOwner==null?"尚未绑定":data.mainOwner;
+            string altOwnerText=data==null || data.altOwner==null?"尚未绑定":data.altOwner;
+            ((System.Windows.Documents.Run)Window.FindName("MainOwner")).Text=mainOwnerText;
+            ((System.Windows.Documents.Run)Window.FindName("AltOwner")).Text=altOwnerText;
+            var mainLine=Get<TextBlock>("MainOwnerLine");
+            if(mainLine!=null) mainLine.ToolTip="目标 · 大号："+mainOwnerText;
+            var altLine=Get<TextBlock>("AltOwnerLine");
+            if(altLine!=null) altLine.ToolTip="来源 · 小号："+altOwnerText;
             var snap=data==null?null:data.snapshot;
             Get<TextBlock>("Following").Text=snap==null?"—":snap.count.ToString("N0");
             Get<TextBlock>("LedgerCount").Text=data==null || data.ledger==null?"—":data.ledger.Length.ToString("N0");
@@ -670,7 +723,10 @@ namespace FollowDesk {
             if(data!=null && data.warnings!=null) notices.AddRange(data.warnings);
             var warnEl=Get<TextBlock>("Warnings");
             warnEl.Text=String.Join("\n",notices);
-            warnEl.Visibility=notices.Count>0?Visibility.Visible:Visibility.Collapsed;
+            Visibility warnVis=notices.Count>0?Visibility.Visible:Visibility.Collapsed;
+            warnEl.Visibility=warnVis;
+            var warnBox=Get<Border>("WarningsBox");
+            if(warnBox!=null) warnBox.Visibility=warnVis;
             Get<TextBlock>("CheckResult").Text=(data==null?"—":data.report??"—");
             foreach(var item in galleryButtons) {
                 int? count=null;
@@ -681,8 +737,7 @@ namespace FollowDesk {
             var prevSelected=grid.SelectedItem as LedgerRow;
             int? prevId=prevSelected!=null ? (int?)prevSelected.Id : null;
             var all=data==null || data.ledger==null?new LedgerRow[0]:data.ledger;
-            ledgerItems.Clear();
-            foreach(var row in all) ledgerItems.Add(row);
+            ledgerItems.ResetWith(all);
             Filter();
             if(prevId.HasValue) {
                 var match=ledgerItems.FirstOrDefault(r=>r.Id==prevId.Value);

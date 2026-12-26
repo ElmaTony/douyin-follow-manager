@@ -25,9 +25,10 @@ function refreshProfileLabel(sec) {
 function recordDelivery(sec,kind) {
   if (kind === 'copied' && deliveries.get(sec) === 'open') return;
   deliveries.set(sec,kind);
+  const key = profilePrefix+sec;
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(key)); } catch {}
   try {
-    const key = profilePrefix+sec;
-    const stored = JSON.parse(localStorage.getItem(key));
     if (!(Date.parse(stored?.snapshot)>Date.parse(snapshotAt))) {
       localStorage.setItem(key,JSON.stringify({snapshot:snapshotAt,kind}));
     }
@@ -51,7 +52,7 @@ async function openInProfileTab(sec) {
     return true;
   }
   const message=result==='busy'?'正在打开上一位主页，请稍候':'主页未打开，可取消复用或用 Ctrl 单击另开';
-  if (lbEl.open) $('lbReviewStatus').textContent=message;
+  if (lbEl.open) flashLbStatus(message);
   else toast(message);
   rowPos();
   return false;
@@ -154,6 +155,7 @@ $('btnRowReset').addEventListener('click',()=>{
 });
 const controls=document.querySelector('.controls'), mast=document.querySelector('.mast');
 const resizeSticky = new ResizeObserver(()=>{
+  document.documentElement.style.setProperty('--mast-height',mast.offsetHeight+'px');
   document.documentElement.style.setProperty('--gallery-sticky-height',(mast.offsetHeight+controls.offsetHeight+8)+'px');
 });
 resizeSticky.observe(mast);resizeSticky.observe(controls);

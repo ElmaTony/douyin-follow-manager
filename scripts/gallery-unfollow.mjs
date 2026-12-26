@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { galleryPayload, normalizeFileUrl, normText, writeJson } from './core.mjs';
+import { galleryPayload, isPlainObject, normalizeFileUrl, normText, writeJson } from './core.mjs';
 import { sleep } from './lib.mjs';
 import { processUnfollow, verifyMain, readRegistry, protectedAccounts } from './unfollow-action.mjs';
 
@@ -97,7 +97,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
     }
     throw new Error('画廊已关闭或正在更新，请重新打开后核对');
   }
-  function receipts() {
+  function receipts({ allowStaleOnTransient = false } = {}) {
     const file='data/unfollow_registry.json';
     if (!fs.existsSync(file)) {
       if (registrySignature !== null) {
@@ -118,6 +118,9 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
       receiptsVersion++;
       return cachedReceipts;
     } catch (err) {
+      if (allowStaleOnTransient && registrySignature !== null && (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES')) {
+        return cachedReceipts;
+      }
       registrySignature=null;
       throw err;
     }
@@ -162,7 +165,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
     const caller=normalizeFileUrl(rawCaller);
     if (frame!==page.mainFrame() || !allowed.has(caller)) throw new Error('请从关序工作台打开画廊');
     if (action==='status') {
-      const currentReceipts = receipts();
+      const currentReceipts = receipts({ allowStaleOnTransient: true });
       return {...job,receipts:currentReceipts,jobVersion,receiptsVersion};
     }
     if (action!=='start' || starting || job.running) throw new Error('已有取关任务，请查看进度');
@@ -171,7 +174,7 @@ export async function attachGalleryUnfollow(context,paths, overrides={}) {
       const payload=galleryPayload(fs.readFileSync(fileURLToPath(rawCaller),'utf8'));
       if (payload.snapshotAt!==input?.stamp || !snapshotMatches(payload.snapshotAt)) throw new Error('快照已更新，请刷新画廊');
       const selected=input.rows;
-      if (!Array.isArray(selected) || !selected.length || selected.length>payload.union.length) throw new Error('本批名单无效，请重新核对');
+      if (!Array.isArray(selected) || !selected.length || selected.length>payload.union.length || !selected.every(r=>isPlainObject(r))) throw new Error('本批名单无效，请重新核对');
       const ids=selected.map(r=>r.sec), eligible=new Map(payload.union.map(d=>[d.sec_uid,d]));
       if (new Set(ids).size!==ids.length) throw new Error('名单重复，请重新核对');
       const marks=await currentMarks(page,input.stamp,ids);

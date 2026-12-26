@@ -1,4 +1,4 @@
-const { data: DATA, union, receipts: initialReceipts, key: KEY, rowKey: ROWKEY, groups: GROUPS, presetKeep, protectedIds, filters: FILTERS, snapshotAt, timeZone } =
+const { data: DATA, union, receipts: initialReceipts, key: KEY, rowKey: ROWKEY, groups: GROUPS, presetKeep, protectedIds, filters: FILTERS, snapshotAt, timeZone, defaultTheme: DEFAULT_THEME = 'auto' } =
   JSON.parse(document.getElementById('gallery-data').textContent);
 const currentGallery = document.querySelector('nav [aria-current="page"]').getAttribute('href');
 const byId = new Map(DATA.map(d => [d.sec_uid, d]));
@@ -13,14 +13,18 @@ const fmt = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n ?? '—'
 
 const themeKey = 'guanxu:theme:' + new URL('.', location.href).href;
 const themeLabels = { auto: '跟随系统', light: '浅色宣纸', dark: '深色松烟' };
+const fallbackTheme = DEFAULT_THEME === 'light' || DEFAULT_THEME === 'dark' ? DEFAULT_THEME : 'auto';
 function readThemePref() {
   try {
     const val = localStorage.getItem(themeKey);
-    return val === 'light' || val === 'dark' ? val : 'auto';
-  } catch { return 'auto'; }
+    if (val === 'light' || val === 'dark' || val === 'auto') return val;
+    return fallbackTheme;
+  } catch { return fallbackTheme; }
 }
+let currentThemeMode = readThemePref();
 function applyTheme(mode) {
   const normalized = mode === 'light' || mode === 'dark' ? mode : 'auto';
+  currentThemeMode = normalized;
   if (normalized === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = normalized;
   const btn = $('themeToggle');
@@ -28,18 +32,25 @@ function applyTheme(mode) {
     btn.dataset.mode = normalized;
     const label = btn.querySelector('.theme-label');
     if (label) label.textContent = themeLabels[normalized];
-    btn.setAttribute('aria-label', '切换画廊主题（当前：' + themeLabels[normalized] + '）');
-    btn.title = '当前主题：' + themeLabels[normalized] + '（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）';
+    const sysDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const activeDesc = normalized === 'auto' ? ('跟随系统，当前' + (sysDark ? '深色松烟' : '浅色宣纸')) : themeLabels[normalized];
+    btn.setAttribute('aria-label', '切换画廊主题（当前：' + activeDesc + '）');
+    btn.title = '当前主题：' + activeDesc + '（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）';
   }
 }
-applyTheme(readThemePref());
+applyTheme(currentThemeMode);
+if (typeof window.matchMedia === 'function') {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+    if (currentThemeMode === 'auto') applyTheme('auto');
+  });
+}
 $('themeToggle')?.addEventListener('click', () => {
-  const current = readThemePref();
+  const current = currentThemeMode;
   const sysDark = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const order = sysDark ? ['auto', 'light', 'dark'] : ['auto', 'dark', 'light'];
   const next = order[(order.indexOf(current) + 1) % order.length];
   try {
-    if (next === 'auto') localStorage.removeItem(themeKey);
+    if (next === 'auto' && fallbackTheme === 'auto') localStorage.removeItem(themeKey);
     else localStorage.setItem(themeKey, next);
   } catch {}
   applyTheme(next);
@@ -63,10 +74,8 @@ const viewKey = ROWKEY + ':view';
 let filter = 'all';
 function restoreView() {
   let saved;
-  try {
-    saved = JSON.parse(localStorage.getItem(viewKey));
-    cursor = Math.max(0,parseInt(localStorage.getItem(ROWKEY),10) || 0);
-  } catch {}
+  try { saved = JSON.parse(localStorage.getItem(viewKey)); } catch {}
+  try { cursor = Math.max(0,parseInt(localStorage.getItem(ROWKEY),10) || 0); } catch { cursor = 0; }
   filter = FILTERS.some(f=>f.id === saved?.filter) ? saved.filter : 'all';
   for (const id of ['sortOrder','markFilter']) {
     const select = $(id);
@@ -154,12 +163,36 @@ function changeView({ keepSearch = false } = {}) {
   })); } catch {}
   render();
 }
-let toastTimer;
+let toastTimer, lbStatusTimer;
+function syncLbReviewStatus() {
+  if (typeof lbEl === 'undefined' || !lbEl?.open) return;
+  const d = byId.get(lb.sec);
+  if (!d) return;
+  const locked = fixedLabel(d);
+  const mark = markOf(d.sec_uid);
+  const statusEl = $('lbReviewStatus');
+  statusEl.textContent = locked || ({ keep: '已标保留', unf: '已标取关', conflict: '旧标记冲突 · 请重新选择' }[mark] || '未标记');
+  statusEl.dataset.state = locked ? 'locked' : (mark || 'none');
+}
+function flashLbStatus(message) {
+  if (typeof lbEl === 'undefined' || !lbEl?.open) return;
+  const statusEl = $('lbReviewStatus');
+  statusEl.textContent = message;
+  statusEl.dataset.state = 'notice';
+  clearTimeout(lbStatusTimer);
+  lbStatusTimer = setTimeout(() => {
+    lbStatusTimer = null;
+    syncLbReviewStatus();
+  }, 2800);
+}
 function toast(message) {
+  if (typeof lbEl !== 'undefined' && lbEl?.open) {
+    flashLbStatus(message);
+    return;
+  }
+  if ($('queue')?.open) $('queueMessage').textContent = message;
   $('toast').textContent = message;
   $('toast').classList.add('on');
-  if (typeof lbEl !== 'undefined' && lbEl?.open) $('lbReviewStatus').textContent = message;
-  if ($('queue')?.open) $('queueMessage').textContent = message;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('on'), 2800);
 }
@@ -401,7 +434,9 @@ async function applyDecision(sec,mark) {
     activeDecisions.delete(sec);
   }
 }
-function updateMarkedRow(row,sec,mark,actionMark=mark) {
+function updateMarkedRow(row,sec,mark,actionMark=mark,{ preserveFocus = false }={}) {
+  const rowHadFocus = row.contains(document.activeElement);
+  const shouldMoveFocus = !preserveFocus || rowHadFocus;
   if (!matches(byId.get(sec))) {
     const index = visible.findIndex(d => d.sec_uid === sec);
     if (index < 0) { render(); return; }
@@ -411,7 +446,7 @@ function updateMarkedRow(row,sec,mark,actionMark=mark) {
     row.remove();
     if (!visible.length) {
       render();
-      if (typeof lbEl === 'undefined' || !lbEl.open) $('markFilter').focus({preventScroll:true});
+      if (shouldMoveFocus && (typeof lbEl === 'undefined' || !lbEl.open)) $('markFilter').focus({preventScroll:true});
       return;
     }
     const heading = grid.previousElementSibling;
@@ -424,7 +459,7 @@ function updateMarkedRow(row,sec,mark,actionMark=mark) {
     updateExport();
     counters();
     const nextSec = visible[Math.min(index,visible.length - 1)].sec_uid;
-    if (typeof lbEl === 'undefined' || !lbEl.open) {
+    if (shouldMoveFocus && (typeof lbEl === 'undefined' || !lbEl.open)) {
       const targetMark = actionMark === 'none' ? 'none' : (mark || 'keep');
       const nextCard = $('content').querySelector('[data-sec="' + CSS.escape(nextSec) + '"]');
       (nextCard?.querySelector('[data-mark="' + targetMark + '"]:not(:disabled)') ||
@@ -462,7 +497,7 @@ async function undoDecision(showInViewer) {
       state = readMarks(); render();
       const author = byId.get(last.sec);
       const message = same ? '已撤销：'+author.nickname : '此决定已有更新，已保留较新的标记';
-      if (showInViewer && same && visible.includes(author) && author.covers?.length) {
+      if (showInViewer && lbEl.open && same && visible.includes(author) && author.covers?.length) {
         openLb(last.sec,last.index || 0);
         $('lbReviewStatus').textContent=message;
         return;
@@ -504,18 +539,24 @@ window.addEventListener('storage', e => {
       const old=markOf(sec); state=readMarks();
       const mark=markOf(sec);
       if (old!=='conflict' && mark!=='conflict') {
-        const hadFocus=row.contains(document.activeElement);
-        updateMarkedRow(row,sec,mark);
-        if (!hadFocus && !$('content').contains(document.activeElement)) { /* keep focus unchanged */ }
+        updateMarkedRow(row,sec,mark,mark,{ preserveFocus: true });
         updateUndo();
-        if (lbEl.open) renderLb();
+        if (lbEl.open) {
+          if (visible.includes(byId.get(lb.sec))) renderLb();
+          else { closeLb(); toast('此账号的标记已在其他窗口更改'); }
+        }
         return;
       }
     }
   }
   if (e.key===null || e.key.startsWith(decisionPrefix) || legacyKeys.includes(e.key)) refreshDecisions();
 });
-window.addEventListener('pageshow',e=>{ if (e.persisted) refreshDecisions(); });
+window.addEventListener('pageshow',e=>{
+  if (e.persisted) {
+    refreshDecisions();
+    if (typeof onlineQueue !== 'undefined' && onlineQueue && typeof pollQueue === 'function') void pollQueue();
+  }
+});
 $('conflicts').addEventListener('click',()=>{
   filter='all'; $('search').value=''; $('multiOnly').checked=$('changedOnly').checked=false;
   $('markFilter').value='conflict'; changeView();
@@ -528,13 +569,18 @@ $('markFilter').addEventListener('change', changeView);
 $('multiOnly').addEventListener('change', changeView);
 $('changedOnly').addEventListener('change', changeView);
 document.addEventListener('keydown', e => {
-  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
   if (lbEl?.open || $('queue')?.open) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
-  e.preventDefault();
-  $('search').focus();
-  $('search').select();
+  if (e.key === '/') {
+    e.preventDefault();
+    $('search').focus();
+    $('search').select();
+  } else if (e.key.toLowerCase() === 'z' && !$('undo').disabled) {
+    e.preventDefault();
+    void undoDecision(false);
+  }
 });
 const backTopBtn = $('backTop');
 if (backTopBtn) {

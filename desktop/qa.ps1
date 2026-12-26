@@ -105,10 +105,11 @@ try {
     Assert-Ui ($null -ne $window.Icon -and [object]::ReferenceEquals($window.Icon,$window.FindName('BrandIcon').Source)) 'Header and title bar must share the application icon'
     if ($registryData.refollow_alerts -and $registryData.refollow_alerts.Count -gt 0) {
         Assert-Ui ($window.FindName('Warnings').Text.Contains('重新出现在大号关注中')) 'Refollow alert warning is missing on dashboard'
+        Assert-Ui ($window.FindName('WarningsBox').Visibility -eq 'Visible') 'WarningsBox should be visible when warnings exist'
         Assert-Ui ($window.FindName('AcceptRefollow').Visibility -eq 'Visible' -and $window.FindName('AcceptRefollow').IsEnabled) 'AcceptRefollow button should be visible and enabled when refollow alerts exist'
         Assert-Ui ([string]$window.FindName('AcceptRefollow').Content -match ('（' + $registryData.refollow_alerts.Count + '）')) 'AcceptRefollow label should show alert count'
     }
-    # 验证台账行语义色调与三态主题切换持久化。
+    # 验证台账行语义色调、系统失焦选区覆盖与三态主题切换持久化。
     $sampleRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'done' } | Select-Object -First 1
     if ($null -ne $sampleRow) { Assert-Ui ($sampleRow.MainTone -eq 'Done') 'LedgerRow done tone should be Done' }
     $restRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'skip_restricted' } | Select-Object -First 1
@@ -119,6 +120,9 @@ try {
     Click-Button 'ThemeToggle'
     $paperAfter1 = $window.Resources['Paper'].Color.ToString()
     Assert-Ui ($paperAfter1 -ne $paperInitial) 'First ThemeToggle click should visibly switch Paper color'
+    $inactiveKey = [System.Windows.SystemColors]::InactiveSelectionHighlightBrushKey
+    Assert-Ui ($window.Resources.Contains($inactiveKey)) 'ThemeManager should override SystemColors.InactiveSelectionHighlightBrushKey'
+    Assert-Ui ($window.Resources[$inactiveKey].Color.ToString() -eq $window.Resources['InactiveSelectionFill'].Color.ToString()) 'Inactive selection brush should follow active theme'
     if ($useFixture) {
         $prefText = Get-Content -LiteralPath (Join-Path $root 'data/ui_prefs.json') -Raw -Encoding UTF8
         Assert-Ui ($prefText -match '"theme":"(dark|light)"') 'Theme preference should persist to data/ui_prefs.json'
@@ -213,6 +217,10 @@ try {
     }
     $list = Join-Path $testDir '带空格 & (测试).txt'
     [IO.File]::WriteAllText($list,"test-fixture-a" + [char]9 + "测试A" + [char]9 + "123" + [char]9 + "取关")
+    $window.FindName('ListFile').Text = $list
+    Assert-Ui ($window.FindName('ClearListFile').Visibility -eq 'Visible') 'ClearListFile should show when ListFile has text'
+    Click-Button 'ClearListFile'
+    Assert-Ui ($window.FindName('ListFile').Text -eq '' -and $window.FindName('ClearListFile').Visibility -eq 'Collapsed') 'ClearListFile should clear ListFile and hide itself'
     $window.FindName('ListFile').Text = $list
     Click-Button 'Preview'
     Wait-Ui { $window.FindName('Status').Text -eq '本地名单预览 · 已完成' -and $window.FindName('Refresh').IsEnabled }

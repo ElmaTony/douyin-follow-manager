@@ -100,9 +100,9 @@ const expReview = accs.filter(([sec, a]) => {
 }).length;
 const expSuspect = (susLatest || []).filter((x) => !bannedLatest.has(x.sec_uid) && (!snapValid || Object.hasOwn(snapLatest.accounts, x.sec_uid))).length;
 const prevRaw = j(path.join(DATA, 'snapshot_previous.json'));
-const previousAccounts = isPlainObject(prevRaw?.accounts) ? prevRaw.accounts : {};
+const previousAccounts = isValidSnapshot(prevRaw) ? prevRaw.accounts : {};
 const expStale = asOf === null ? null : accs.filter(([sec, account]) =>
-  !bannedLatest.has(sec) && staleAtSnapshot(account, asOf, verifiedAccounts.get(sec), previousAccounts[sec])
+  !bannedLatest.has(sec) && staleAtSnapshot(account, asOf, verifiedAccounts.get(sec), Object.hasOwn(previousAccounts, sec) ? previousAccounts[sec] : undefined)
 ).length;
 const gallerySpec = [
   { file: 'review_gallery.html', key: 'review_state_v2', expect: expReview, src: 'snapshot <20' },

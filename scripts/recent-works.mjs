@@ -2,8 +2,18 @@
 export async function readRecentWorks(page, sec, common) {
   return page.evaluate(async ({sec,common}) => {
     const query = new URLSearchParams({...common,sec_user_id:sec,count:'20',max_cursor:'0',locate_query:'false',source:'channel_pc_web'});
-    const res = await fetch('https://www.douyin.com/aweme/v1/web/aweme/post/?'+query,{credentials:'include'});
-    const rawText = await res.text();
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 20000) : null;
+    let rawText;
+    try {
+      const res = await fetch('https://www.douyin.com/aweme/v1/web/aweme/post/?'+query,{
+        credentials:'include',
+        ...(ac ? { signal: ac.signal } : {}),
+      });
+      rawText = await res.text();
+    } finally {
+      if (timer != null) clearTimeout(timer);
+    }
     if (!rawText) throw Error('作品接口返回空内容或非JSON');
     let body;
     try {

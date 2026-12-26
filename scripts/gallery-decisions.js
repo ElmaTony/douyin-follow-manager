@@ -76,6 +76,20 @@ function latestUndo() {
 }
 // Web Locks serialize the read/check/write for edits and undo across Chrome tabs.
 async function withDecisionLock(sec,action) {
-  try { return await navigator.locks.request(decisionPrefix+sec,action); }
+  const run = async () => {
+    try { return await action(); }
+    catch (err) {
+      if (err?.name === 'QuotaExceededError' || err?.name === 'SecurityError') {
+        toast('标记未能保存，请检查浏览器的本地存储权限');
+        return false;
+      }
+      throw err;
+    }
+  };
+  if (typeof navigator?.locks?.request !== 'function') {
+    try { return await run(); }
+    catch { toast('标记未能保存，请检查浏览器的本地存储权限'); return false; }
+  }
+  try { return await navigator.locks.request(decisionPrefix+sec, run); }
   catch { toast('标记未能保存，请检查浏览器的本地存储权限'); return false; }
 }

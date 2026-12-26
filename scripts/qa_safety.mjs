@@ -1347,3 +1347,55 @@ test('v0.6.0 契约收敛、小号5次失败挂起、Toast即时捕获、相对�
   assert.ok(st.warnings.some((w) => w.includes('大号绑定读取失败')));
   assert.ok(st.warnings.some((w) => w.includes('主页已核验 1 / 2 位')));
 });
+
+test('v0.6.1 损坏旧快照防护、改名徽章去重、桌面主题联动与台账畸形行校验', async () => {
+  // 1) snapshot_previous.json 缺少 exported_at 时，停更画廊不得误算“上次 0 天”分组变化
+  reset();
+  const snapTime = '2026-07-01T00:00:00Z';
+  const postSec = Date.parse('2026-05-01T00:00:00Z') / 1000;
+  write('snapshot_previous.json', {
+    accounts: { 'u-stale': { sec_uid: 'u-stale', nickname: '停更甲', douyin_id: 's1', works: 30, times: [postSec] } },
+  });
+  write('snapshot_latest.json', {
+    exported_at: snapTime,
+    accounts: { 'u-stale': { sec_uid: 'u-stale', nickname: '停更甲', douyin_id: 's1', works: 30, times: [postSec], n_visible: 1 } },
+  });
+  write('ban_latest.json', [{ sec_uid: 'u-stale', status: 'normal', works_fresh: 30, secret: 0 }]);
+  write('suspects_latest.json', []);
+  write('ui_prefs.json', { theme: 'dark' });
+  const staleRes = run('gen_stale_gallery', {});
+  assert.equal(staleRes.status, 0, staleRes.stderr);
+  const stalePayload = galleryPayload(read('stale_gallery.html'));
+  assert.equal(stalePayload.defaultTheme, 'dark', '画廊应继承桌面端 ui_prefs.json 中的主题偏好');
+  const staleRow = stalePayload.data.find((d) => d.sec_uid === 'u-stale');
+  assert.ok(staleRow);
+  assert.ok(!(staleRow.changes || []).includes('活动分组变化'), '无效旧快照不得误报活动分组变化');
+  assert.ok(!(staleRow.changeFacts || []).some((f) => f.includes('上次 0 天')), '不得出现上次 0 天误报');
+
+  // 2) 改名画廊标签统一为「较上次改名」，不出现重复的「较上次快照改名」
+  reset();
+  write('snapshot_previous.json', {
+    exported_at: '2026-06-01T00:00:00Z',
+    accounts: { 'u-ren': { sec_uid: 'u-ren', nickname: '旧名称甲', douyin_id: 'r1', works: 30, times: [postSec] } },
+  });
+  write('snapshot_latest.json', {
+    exported_at: snapTime,
+    accounts: { 'u-ren': { sec_uid: 'u-ren', nickname: '新名称甲', douyin_id: 'r1', works: 30, times: [postSec] } },
+  });
+  write('ban_latest.json', [{ sec_uid: 'u-ren', status: 'normal', works_fresh: 30, secret: 0 }]);
+  assert.equal(run('build_suspects_latest', {}).status, 0);
+  const susRes = run('gen_suspect_gallery', {});
+  assert.equal(susRes.status, 0, susRes.stderr);
+  const susRow = galleryPayload(read('suspect_gallery.html')).data.find((d) => d.sec_uid === 'u-ren');
+  assert.ok(susRow.tags.includes('较上次改名'));
+  assert.ok(!susRow.tags.includes('较上次快照改名'));
+
+  // 3) status.mjs 对 ledger.json 中包含 null 行安全报错不崩溃
+  reset();
+  write('ledger.json', [null]);
+  const badRowRes = spawnSync(process.execPath, ['desktop/status.mjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
+  assert.equal(badRowRes.status, 0, badRowRes.stderr);
+  const badOverview = JSON.parse(badRowRes.stdout);
+  assert.equal(badOverview.ledger, null);
+  assert.ok(badOverview.warnings.some((w) => w.includes('台账行格式错误')));
+});

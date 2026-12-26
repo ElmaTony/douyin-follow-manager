@@ -22,12 +22,13 @@ if (fs.existsSync('data/suspects_latest.json')) {
 }
 
 const prevRaw = readJson('data/snapshot_previous.json');
-const previous = isPlainObject(prevRaw?.accounts) ? prevRaw.accounts : {};
+const previous = isValidSnapshot(prevRaw) ? prevRaw.accounts : {};
 const asOf = snapshotTime(snap);
 const changedIds = new Set(suspects.map((row) => row.sec_uid));
 const targets = new Map();
 for (const [sec, a] of Object.entries(snap.accounts)) {
-  if ((a.works ?? 0) <= 24 || previous[sec]?.works < 20 || staleAtSnapshot(a, asOf, undefined, previous[sec])) {
+  const prevAcc = Object.hasOwn(previous, sec) ? previous[sec] : undefined;
+  if ((a.works ?? 0) <= 24 || prevAcc?.works < 20 || staleAtSnapshot(a, asOf, undefined, prevAcc)) {
     targets.set(sec, a.nickname);
   }
 }
@@ -95,7 +96,8 @@ try {
       }
       fetched = true;
     }
-    const inGallery = (record.works_fresh ?? account.works ?? 0) < 20 || changedIds.has(sec) || staleAtSnapshot(account, asOf, record, previous[sec]);
+    const prevAcc = Object.hasOwn(previous, sec) ? previous[sec] : undefined;
+    const inGallery = (record.works_fresh ?? account.works ?? 0) < 20 || changedIds.has(sec) || staleAtSnapshot(account, asOf, record, prevAcc);
     let supplement = cached?.posts;
     if (inGallery && record.status === 'normal' && !record.secret && account.n_visible > 0 && !Array.isArray(account.posts)) {
       if (!Array.isArray(supplement) && !stopSupplement) {

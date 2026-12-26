@@ -155,11 +155,12 @@ function clearNoteParts(note, side) {
 // 抓取关注后的异常提示(toast, 约 2-3s 即消失), 用于判定博主自身是否被限制/禁言/注销
 // 收紧判定: 真实 toast 都是 <=16 字且以固定前缀开头的短语, 避免把签名长文本(如"这个世界上不存在")误判成限制提示
 const TOAST_RE = /无法关注|禁言|已被限制|违规|限制关注|关注失败|账号已?注销|不存在|该用户|内容涉及|对方已?设置|暂时无法|私号|不接收|开启关注验证/;
-async function captureToast(page, ms = 3000) {
+async function capturePostClickSignals(page, ms = 3000) {
   const deadline = Date.now() + ms;
-  const found = [];
+  const toasts = [];
+  const risks = [];
   while (Date.now() < deadline) {
-    const t = await page.evaluate((reSrc) => {
+    const hit = await page.evaluate(({ reSrc, riskPatterns }) => {
       const re = new RegExp(reSrc);
       const pre = /^(该用户|无法|账号|用户|内容|对方|暂时|私号|不接收|开启|关注失败|已被|违规|限制|关注请求)/;
       const out = [];
@@ -167,13 +168,19 @@ async function captureToast(page, ms = 3000) {
         const tx = (n.textContent || '').trim();
         if (re.test(tx) && tx.length <= 16 && pre.test(tx) && n.children.length <= 1) out.push(tx);
       });
-      return [...new Set(out)];
-    }, TOAST_RE.source).catch(() => []);
-    if (t.length) found.push(...t);
-    if (found.length) break;
+      const bodyText = document.body?.innerText || '';
+      const matchedRisks = riskPatterns.filter((p) => bodyText.includes(p));
+      return { toasts: [...new Set(out)], risks: matchedRisks };
+    }, { reSrc: TOAST_RE.source, riskPatterns: RISK_PATTERNS }).catch(() => ({ toasts: [], risks: [] }));
+    if (hit.risks.length) risks.push(...hit.risks);
+    if (hit.toasts.length) toasts.push(...hit.toasts);
+    if (risks.length || toasts.length) break;
     await sleep(400);
   }
-  return [...new Set(found)];
+  return { toasts: [...new Set(toasts)], risks: [...new Set(risks)] };
+}
+async function captureToast(page, ms = 3000) {
+  return (await capturePostClickSignals(page, ms)).toasts;
 }
 
 const regRaw = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8'));
@@ -321,11 +328,11 @@ try {
             markFollowFail(t, '未找到关注按钮');
           }
         } else {
-          // 在等待窗口内先行采样捕获短时消失的限制提示 Toast，同时保证满足原 3.5~5.5s 节奏
+          // 在等待窗口内先行采样捕获短时消失的风控与限制提示 Toast，同时保证满足原 3.5~5.5s 节奏
           const waitTotal = randInt(3500, 5500);
           const clickedAt = Date.now();
           await sleep(400);
-          const earlyToast = await captureToast(m.page, Math.min(3100, Math.max(800, waitTotal - 400)));
+          const earlySignals = await capturePostClickSignals(m.page, Math.min(3100, Math.max(800, waitTotal - 400)));
           const elapsed = Date.now() - clickedAt;
           if (elapsed < waitTotal) await sleep(waitTotal - elapsed);
           const sM2 = await readStatus(m.page, t.sec_uid);
@@ -337,7 +344,7 @@ try {
             saveLedger(rows);
             log(`大号关注成功 (follow_status=${sM2.follow_status})`);
           } else {
-            const risk = await riskIn(m.page);
+            const risk = [...new Set([...earlySignals.risks, ...(await riskIn(m.page))])];
             if (risk.length) {
               log(`!! 大号风控提示: ${risk.join(',')} 本轮回合暂停, 驱动器短冷却后重试`);
               t.note = [clearNoteParts(t.note, 'main'), 'main风控:' + risk.join(',')].filter(Boolean).join('; ');
@@ -347,7 +354,7 @@ try {
               break;
             }
             // 若点击后已抓到限制提示则立即跳过，否则再补采样一次
-            const toast = earlyToast.length > 0 ? earlyToast : await captureToast(m.page, 1200);
+            const toast = earlySignals.toasts.length > 0 ? earlySignals.toasts : await captureToast(m.page, 1200);
             if (toast.length > 0) {
               t.main_follow = 'skip_restricted';
               t.note = '博主自身被限制/禁言(大号关注被拒): ' + toast.join(' | ');

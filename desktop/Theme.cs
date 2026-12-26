@@ -23,12 +23,15 @@ namespace FollowDesk {
         bool isDark;
         bool disposed;
 
+        bool highContrast;
+
         internal ThemeManager(Window window, string projectRoot, Func<bool> isClosed, Action onApplied) {
             this.window = window;
             this.root = projectRoot;
             this.isClosed = isClosed;
             this.onApplied = onApplied;
             mode = LoadThemeMode();
+            highContrast = SystemParameters.HighContrast;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             window.SourceInitialized += OnSourceInitialized;
         }
@@ -49,10 +52,12 @@ namespace FollowDesk {
         }
 
         void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) {
-            if (disposed || mode != "auto" || isClosed()) return;
-            if (e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.VisualStyle) {
+            if (disposed || isClosed()) return;
+            bool contrastChanged = SystemParameters.HighContrast != highContrast;
+            if (!contrastChanged && mode != "auto") return;
+            if (contrastChanged || e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.VisualStyle || e.Category == UserPreferenceCategory.Accessibility) {
                 window.Dispatcher.BeginInvoke(new Action(() => {
-                    if (!disposed && !isClosed() && mode == "auto") Apply(false);
+                    if (!disposed && !isClosed() && (mode == "auto" || SystemParameters.HighContrast != highContrast)) Apply(false);
                 }));
             }
         }
@@ -96,46 +101,84 @@ namespace FollowDesk {
             } catch { }
         }
 
-        void SetBrush(string key, string hex) {
+        SolidColorBrush MakeBrush(string hex) {
             var color = (Color)ColorConverter.ConvertFromString(hex);
             var brush = new SolidColorBrush(color);
             brush.Freeze();
-            window.Resources[key] = brush;
+            return brush;
+        }
+
+        void SetBrush(string key, string hex) {
+            window.Resources[key] = MakeBrush(hex);
+        }
+
+        void SetSystemSelectionBrushes(string activeFillHex, string activeInkHex, string inactiveFillHex, string inactiveInkHex) {
+            window.Resources[SystemColors.HighlightBrushKey] = MakeBrush(activeFillHex);
+            window.Resources[SystemColors.HighlightTextBrushKey] = MakeBrush(activeInkHex);
+            window.Resources[SystemColors.InactiveSelectionHighlightBrushKey] = MakeBrush(inactiveFillHex);
+            window.Resources[SystemColors.InactiveSelectionHighlightTextBrushKey] = MakeBrush(inactiveInkHex);
         }
 
         T Get<T>(string name) where T : FrameworkElement { return (T)window.FindName(name); }
 
         internal void Apply(bool save) {
-            isDark = mode == "dark" || (mode == "auto" && IsSystemDark());
+            highContrast = SystemParameters.HighContrast;
+            bool sysDark = IsSystemDark();
+            isDark = mode == "dark" || (mode == "auto" && sysDark);
             if (isDark) {
-                SetBrush("Paper", "#1E1A16"); SetBrush("Sheet", "#27221E"); SetBrush("HeaderPaper", "#221D19"); SetBrush("Field", "#1A1613");
-                SetBrush("SoftFill", "#342D27"); SetBrush("HoverSheet", "#382E26"); SetBrush("Ink", "#F3EADF"); SetBrush("MutedInk", "#C8BAAB");
+                SetBrush("Paper", "#1D1916"); SetBrush("Sheet", "#27221E"); SetBrush("HeaderPaper", "#211C18"); SetBrush("Field", "#1A1613");
+                SetBrush("PopupSurface", "#302924"); SetBrush("PopupEdge", "#5C4E42");
+                SetBrush("SoftFill", "#342D27"); SetBrush("HoverSheet", "#3A3028"); SetBrush("Ink", "#F4EBDF"); SetBrush("MutedInk", "#C8BAAB");
                 SetBrush("HeaderInk", "#E3D4C3"); SetBrush("Edge", "#4A3E34"); SetBrush("Rule", "#3B3129"); SetBrush("AltRow", "#2C2621");
-                SetBrush("ButtonEdge", "#5A4C40"); SetBrush("Accent", "#E8A489"); SetBrush("AccentHover", "#F2B9A1"); SetBrush("OnAccent", "#2C150E");
-                SetBrush("ClayWash", "#432F26"); SetBrush("SoftAccent", "#C98B6F"); SetBrush("HeroInk", "#FFF8EA"); SetBrush("HeroQuiet", "#F2DFC9");
+                SetBrush("ButtonEdge", "#5E5043"); SetBrush("Accent", "#E8A489"); SetBrush("AccentHover", "#F2B9A1"); SetBrush("OnAccent", "#2C150E");
+                SetBrush("ClayWash", "#432F26"); SetBrush("NavActiveEdge", "#734B3B"); SetBrush("SoftAccent", "#C98B6F");
+                SetBrush("HeroInk", "#FFF8EA"); SetBrush("HeroQuiet", "#F2DFC9");
                 SetBrush("HeroComplete", "#FFE4A8"); SetBrush("HeroHeld", "#F3A85E"); SetBrush("HeroPending", "#C9967D"); SetBrush("HeroTrack", "#7E503D");
-                SetBrush("SageWash", "#2D392A"); SetBrush("SageInk", "#B9CFA8"); SetBrush("Caution", "#E8BA72"); SetBrush("CautionWash", "#3B301F");
-                SetBrush("Danger", "#F09B82"); SetBrush("DangerWash", "#452820"); SetBrush("DangerEdge", "#844B3B"); SetBrush("ArtVeil", "#24180F0A");
-                SetBrush("LogRim", "#151210"); SetBrush("LogField", "#1C1815"); SetBrush("LogInk", "#F3EADF"); SetBrush("LogMuted", "#AEA08F");
-                SetBrush("LogAccent", "#E8A489"); SetBrush("LogToolHover", "#2C2621"); SetBrush("SelectionInk", "#FFF5E8"); SetBrush("SelectionFill", "#4B3529");
+                SetBrush("SageWash", "#2D392A"); SetBrush("SageInk", "#B9CFA8"); SetBrush("Caution", "#E8BA72"); SetBrush("CautionWash", "#382C1C"); SetBrush("CautionEdge", "#6B522E");
+                SetBrush("Danger", "#F09B82"); SetBrush("DangerWash", "#452820"); SetBrush("DangerHover", "#553127"); SetBrush("DangerEdge", "#8A4F3E");
+                SetBrush("LogRim", "#151210"); SetBrush("LogRimEdge", "#4A3E34"); SetBrush("LogField", "#1C1815"); SetBrush("LogInk", "#F3EADF"); SetBrush("LogMuted", "#AEA08F");
+                SetBrush("LogAccent", "#E8A489"); SetBrush("LogToolHover", "#2C2621");
+                SetBrush("SelectionInk", "#FFF5E8"); SetBrush("SelectionFill", "#4E372A");
+                SetBrush("InactiveSelectionInk", "#EDE0D2"); SetBrush("InactiveSelectionFill", "#392C24");
                 SetBrush("ScrollTrack", "#1B1714"); SetBrush("ScrollThumb", "#55483D"); SetBrush("ScrollThumbHover", "#6F5F51");
+                window.Resources["ShadowColor"] = (Color)ColorConverter.ConvertFromString("#000000");
+                SetSystemSelectionBrushes("#4E372A", "#FFF5E8", "#392C24", "#EDE0D2");
+
+                var veil = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#2618100B"), 0));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#3618100B"), 0.65));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#541A130F"), 1));
+                veil.Freeze(); window.Resources["ArtVeil"] = veil;
+
                 var clay = new LinearGradientBrush { StartPoint = new Point(0, 0.9), EndPoint = new Point(1, 0.1) };
                 clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#5A2B20"), 0));
-                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#773726"), 0.52));
-                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#84412D"), 1));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#793827"), 0.52));
+                clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#88432E"), 1));
                 clay.Freeze(); window.Resources["FiredClay"] = clay;
             } else {
                 SetBrush("Paper", "#F4F0E7"); SetBrush("Sheet", "#FFFCF5"); SetBrush("HeaderPaper", "#FCF9F1"); SetBrush("Field", "#FFFEF9");
+                SetBrush("PopupSurface", "#FFFEF9"); SetBrush("PopupEdge", "#D4C6B4");
                 SetBrush("SoftFill", "#F1EBDF"); SetBrush("HoverSheet", "#FCF3E7"); SetBrush("Ink", "#302A25"); SetBrush("MutedInk", "#685C50");
                 SetBrush("HeaderInk", "#55473E"); SetBrush("Edge", "#DCD2C2"); SetBrush("Rule", "#E9E1D5"); SetBrush("AltRow", "#F8F4EC");
-                SetBrush("ButtonEdge", "#C9BBAB"); SetBrush("Accent", "#9D422E"); SetBrush("AccentHover", "#863625"); SetBrush("OnAccent", "#FFF8E9");
-                SetBrush("ClayWash", "#F3E2D6"); SetBrush("SoftAccent", "#B77558"); SetBrush("HeroInk", "#FFFAED"); SetBrush("HeroQuiet", "#FBECDC");
+                SetBrush("ButtonEdge", "#C7B8A6"); SetBrush("Accent", "#9D422E"); SetBrush("AccentHover", "#863625"); SetBrush("OnAccent", "#FFF8E9");
+                SetBrush("ClayWash", "#F3E2D6"); SetBrush("NavActiveEdge", "#E0BFA9"); SetBrush("SoftAccent", "#B77558");
+                SetBrush("HeroInk", "#FFFAED"); SetBrush("HeroQuiet", "#FBECDC");
                 SetBrush("HeroComplete", "#FFF2CB"); SetBrush("HeroHeld", "#F7B26E"); SetBrush("HeroPending", "#C0947E"); SetBrush("HeroTrack", "#AF765E");
-                SetBrush("SageWash", "#E8EBE0"); SetBrush("SageInk", "#4F6248"); SetBrush("Caution", "#86541E"); SetBrush("CautionWash", "#F7ECDA");
-                SetBrush("Danger", "#903826"); SetBrush("DangerWash", "#F8E9E1"); SetBrush("DangerEdge", "#D8AA99"); SetBrush("ArtVeil", "#14C49C70");
-                SetBrush("LogRim", "#3B322C"); SetBrush("LogField", "#27231F"); SetBrush("LogInk", "#F4EBDB"); SetBrush("LogMuted", "#C3B6A3");
-                SetBrush("LogAccent", "#E9AE8D"); SetBrush("LogToolHover", "#362F29"); SetBrush("SelectionInk", "#352A22"); SetBrush("SelectionFill", "#EBD6C5");
+                SetBrush("SageWash", "#E8EBE0"); SetBrush("SageInk", "#4F6248"); SetBrush("Caution", "#86541E"); SetBrush("CautionWash", "#F7ECDA"); SetBrush("CautionEdge", "#E2C9A2");
+                SetBrush("Danger", "#903826"); SetBrush("DangerWash", "#F8E9E1"); SetBrush("DangerHover", "#F2DCD0"); SetBrush("DangerEdge", "#D8AA99");
+                SetBrush("LogRim", "#3B322C"); SetBrush("LogRimEdge", "#3B322C"); SetBrush("LogField", "#27231F"); SetBrush("LogInk", "#F4EBDB"); SetBrush("LogMuted", "#C3B6A3");
+                SetBrush("LogAccent", "#E9AE8D"); SetBrush("LogToolHover", "#362F29");
+                SetBrush("SelectionInk", "#352A22"); SetBrush("SelectionFill", "#EBD6C5");
+                SetBrush("InactiveSelectionInk", "#4A3E35"); SetBrush("InactiveSelectionFill", "#F0E5D9");
                 SetBrush("ScrollTrack", "#EFE8DC"); SetBrush("ScrollThumb", "#CFC2B0"); SetBrush("ScrollThumbHover", "#B5A48E");
+                window.Resources["ShadowColor"] = (Color)ColorConverter.ConvertFromString("#2B1E12");
+                SetSystemSelectionBrushes("#EBD6C5", "#352A22", "#F0E5D9", "#4A3E35");
+
+                var veil = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#08C49C70"), 0));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#18C49C70"), 1));
+                veil.Freeze(); window.Resources["ArtVeil"] = veil;
+
                 var clay = new LinearGradientBrush { StartPoint = new Point(0, 0.9), EndPoint = new Point(1, 0.1) };
                 clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#783A2B"), 0));
                 clay.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#994630"), 0.52));
@@ -143,6 +186,7 @@ namespace FollowDesk {
                 clay.Freeze(); window.Resources["FiredClay"] = clay;
             }
             string label = mode == "light" ? "浅色宣纸" : mode == "dark" ? "深色松烟" : "跟随系统";
+            string effectiveDesc = mode == "auto" ? ("跟随系统，当前" + (isDark ? "深色松烟" : "浅色宣纸")) : label;
             string iconPath = mode == "light"
                 ? "M7,3.5 A3.5,3.5 0 1 0 7,10.5 A3.5,3.5 0 1 0 7,3.5 Z M7,1 V2.2 M7,11.8 V13 M1,7 H2.2 M11.8,7 H13 M2.7,2.7 L3.6,3.6 M10.4,10.4 L11.3,11.3 M11.3,2.7 L10.4,3.6 M3.6,10.4 L2.7,11.3"
                 : mode == "dark"
@@ -150,7 +194,7 @@ namespace FollowDesk {
                     : "M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 Z M7,1 V13";
             Get<TextBlock>("ThemeLabel").Text = label;
             Get<System.Windows.Shapes.Path>("ThemeIcon").Data = Geometry.Parse(iconPath);
-            Get<Button>("ThemeToggle").ToolTip = "当前主题：" + label + "（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）";
+            Get<Button>("ThemeToggle").ToolTip = "当前主题：" + effectiveDesc + "（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）";
             if (save) SaveThemeMode(mode);
             if (new WindowInteropHelper(window).Handle != IntPtr.Zero) TintCaption();
             ApplyPaperFinish();
@@ -164,9 +208,10 @@ namespace FollowDesk {
             if (SystemParameters.HighContrast) return;
             var hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
-            // Windows 11 识别沉浸式深色标题栏、标题栏底色与文字颜色；旧版 Windows 保留系统窗口框。
+            // Windows 11 识别沉浸式深色标题栏、边框色、标题栏底色与文字颜色；旧版 Windows 保留系统窗口框。
             int dark = isDark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+            SetFrameColor(hwnd, 34, "Edge");
             SetFrameColor(hwnd, 35, "HeaderPaper");
             SetFrameColor(hwnd, 36, "Ink");
         }
@@ -211,8 +256,15 @@ namespace FollowDesk {
             var print = new DrawingGroup() { ClipGeometry = new RectangleGeometry(panel) };
             using (var drawing = print.Open()) {
                 drawing.DrawRectangle((Brush)window.FindResource("FiredClay"), null, panel);
+                var glow = new RadialGradientBrush {
+                    Center = new Point(0.86, 0.16), GradientOrigin = new Point(0.86, 0.16), RadiusX = 0.52, RadiusY = 0.88
+                };
+                glow.GradientStops.Add(new GradientStop(isDark ? Color.FromArgb(44, 255, 204, 152) : Color.FromArgb(36, 255, 224, 180), 0));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 210, 160), 1));
+                glow.Freeze();
+                drawing.DrawRectangle(glow, null, panel);
                 drawing.DrawRectangle(grain, null, panel);
-                var lineBrush = new SolidColorBrush(isDark ? Color.FromArgb(26, 255, 222, 184) : Color.FromArgb(33, 255, 233, 199));
+                var lineBrush = new SolidColorBrush(isDark ? Color.FromArgb(32, 255, 224, 188) : Color.FromArgb(36, 255, 234, 202));
                 lineBrush.Freeze();
                 var fineLine = new Pen(lineBrush, 0.75);
                 fineLine.Freeze();

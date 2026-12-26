@@ -2,13 +2,14 @@
  * gen_suspect_gallery — 卖号/改名/转行嫌疑画廊（读 suspects_latest, 处罚号剔除）
  */
 import fs from 'node:fs';
-import { isPlainObject, readJson, writeTextAtomic } from './core.mjs';
+import { isPlainObject, isValidSnapshot, readJson, writeTextAtomic } from './core.mjs';
 import { buildGallery } from './gallery.mjs';
 
 const all = readJson('data/suspects_latest.json');
 if (!Array.isArray(all)) { console.error('缺少或损坏 suspects_latest.json, 先跑 build_suspects_latest.mjs'); process.exit(1); }
 const snap = readJson('data/snapshot_latest.json');
-const snapAccounts = isPlainObject(snap?.accounts) ? snap.accounts : null;
+if (!isValidSnapshot(snap)) { console.error('缺少或损坏 snapshot_latest.json'); process.exit(1); }
+const snapAccounts = snap.accounts;
 const bans = JSON.parse(fs.readFileSync('data/ban_latest.json', 'utf8'));
 if (!Array.isArray(bans)) throw new Error('处罚核验文件 ban_latest.json 格式错误');
 const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
@@ -33,7 +34,7 @@ const data = all
       covers: x.covers || [], captions: x.new_captions || [],
       tags: [
         x.tier === 'high' ? '改名+内容转向' : (x.renamed ? '昵称有变化' : '内容变化线索'),
-        ...(x.renamed ? [x.recentRename ? '较上次快照改名' : '历史名称不同'] : []),
+        ...(x.renamed ? [x.recentRename ? '较上次改名' : '历史名称不同'] : []),
         ...(pend.has(x.sec_uid) ? ['本轮暂缓'] : []),
       ],
       noneText: '无封面(可点主页看最新内容)',
@@ -43,7 +44,7 @@ const data = all
   })
   .sort((a, b) => (a.tier === 'high' ? 0 : 1) - (b.tier === 'high' ? 0 : 1) || (b.followers ?? 0) - (a.followers ?? 0));
 
-const snapshotAt = readJson('data/snapshot_latest.json')?.exported_at || '';
+const snapshotAt = snap.exported_at || '';
 const html = buildGallery({
   title: '改名与内容变更审阅',
   date: snapshotAt.slice(0, 10), snapshotAt,

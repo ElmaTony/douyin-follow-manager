@@ -1,5 +1,5 @@
 let queueJob={running:false,rows:[],message:''}, queueMode='preview', previewRows=[], retryScope=false;
-let requesting=false, openingQueue=false, statusRequest=null;
+let requesting=false, openingQueue=false, statusRequest=null, pollFailed=false;
 let lastJobVersion=null, lastReceiptsVersion=null, pollTimer=null;
 const onlineQueue=typeof window.guanxuUnfollow==='function';
 const deferredKey='guanxu:queue-defer:'+new URL('.',location.href).href+':';
@@ -40,6 +40,13 @@ function drawPreview(rows,previous) {
   $('queueConfirm').hidden=!rows.length;
   countSelected();
 }
+function ensureQueueFocus() {
+  if (!$('queue').open) return;
+  const active=document.activeElement;
+  if (!active || !$('queue').contains(active) || active.disabled || active.hidden || active.offsetParent===null) {
+    ($('queueRows').querySelector('input:not(:disabled)') || $('queueReturn') || $('queueClose'))?.focus({preventScroll:true});
+  }
+}
 function updateQueueButton() {
   const size=candidates().length;
   $('openQueue').textContent=queueJob.running?'查看取关进度':size?'处理待取关（'+size+'）':queueJob.rows.length?'查看取关结果':'待取关（0）';
@@ -49,11 +56,14 @@ function updateQueueButton() {
   $('queuePrevious').hidden=!queueJob.rows.length;
   const current=pendingRows();
   if (current.length===previewRows.length && current.every((d,i)=>d.sec_uid===previewRows[i].sec_uid && d.rev===previewRows[i].rev)) return;
+  const listEl=$('queueRows'), prevScroll=listEl.scrollTop;
   drawPreview(current,new Map(selectedRows().map(d=>[d.sec_uid,d.rev])));
+  listEl.scrollTop=prevScroll;
   $('queueHint').textContent=retryScope
     ? (current.length ? '仅列出上批未完成、仍标为待取关的同一笔决定。' : '上批未完成项已无仍标为「待取关」的记录。')
     : (current.length ? '三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。' : '在博主卡片或作品预览中标为「待取关」，就会出现在这里。');
   $('queueMessage').textContent=current.length ? '审阅标记已更新，请核对当前勾选。' : '审阅标记已更新，当前已无待取关账号。';
+  ensureQueueFocus();
 }
 function previewQueue(onlyRetry=false,previous=null) {
   queueMode='preview'; retryScope=onlyRetry; state=readMarks();
@@ -66,12 +76,7 @@ function previewQueue(onlyRetry=false,previous=null) {
     : (rows.length ? '三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。' : '在博主卡片或作品预览中标为「待取关」，就会出现在这里。');
   $('queueMessage').textContent=onlineQueue?'':'要在这里执行取关，请从关序工作台打开此画廊。';
   drawPreview(rows,previous);
-  if ($('queue').open) {
-    const active=document.activeElement;
-    if (!active || !$('queue').contains(active) || active.disabled || active.hidden || active.offsetParent===null) {
-      ($('queueRows').querySelector('input:not(:disabled)') || $('queueReturn') || $('queueClose'))?.focus({preventScroll:true});
-    }
-  }
+  ensureQueueFocus();
 }
 function queueRowClass(code) {
   if (code==='done' || code==='absent') return 'q-ok';
@@ -90,7 +95,9 @@ function showQueueResult() {
   const retry=queueJob.stamp===snapshotAt && rows.some(d=>unresolved(d.code) && pending.has(d.sec) && (recordFor(d.sec)?.rev || 'legacy')===d.rev);
   $('queueTitle').textContent=queueJob.running?'正在处理取关':'上批取关结果';
   $('queueHint').textContent='共 '+rows.length+' 位 · 已确认未关注 '+done+' 位'+(skipped?' · 已跳过 '+skipped+' 位':'')+(failed?' · 未完成 '+failed+' 位':'');
-  $('queueRows').innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em class="'+queueRowClass(d.code)+'">'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
+  const listEl=$('queueRows'), prevScroll=listEl.scrollTop;
+  listEl.innerHTML=rows.map(d=>'<li><span><strong>'+esc(d.name)+'</strong><small>抖音号 '+esc(d.id || '—')+'</small></span><em class="'+queueRowClass(d.code)+'">'+esc(d.detail || (d.code==='working'?'正在核对':'等待处理'))+'</em></li>').join('');
+  listEl.scrollTop=prevScroll;
   $('queueMessage').textContent=queueJob.message || (queueJob.running?'可以继续审阅或切换画廊。请保持审阅浏览器打开。':'已核实的结果已写入本机取关登记表。');
   $('queuePrevious').hidden=queueJob.running || !retry;
   $('queuePrevious').textContent='全部待取关';
@@ -105,14 +112,33 @@ function pollQueue() {
   statusRequest=window.guanxuUnfollow('status').then(data=>{
     const {receipts:fresh,jobVersion,receiptsVersion,...job}=data;
     const hasVersions=Number.isInteger(jobVersion) && Number.isInteger(receiptsVersion);
-    const changed=hasVersions ? receiptsVersion!==lastReceiptsVersion : JSON.stringify(receipts)!==JSON.stringify(fresh);
-    const progress=hasVersions ? jobVersion!==lastJobVersion : JSON.stringify(queueJob)!==JSON.stringify(job);
+    const firstPoll=lastReceiptsVersion===null;
+    const changed=(!hasVersions || firstPoll)
+      ? JSON.stringify(receipts)!==JSON.stringify(fresh)
+      : receiptsVersion!==lastReceiptsVersion;
+    const progress=(!hasVersions || lastJobVersion===null)
+      ? JSON.stringify(queueJob)!==JSON.stringify(job)
+      : jobVersion!==lastJobVersion;
+    const recovered=pollFailed;
+    pollFailed=false;
     if (hasVersions) { lastJobVersion=jobVersion; lastReceiptsVersion=receiptsVersion; }
     receipts=fresh; queueJob=job;
-    if (changed) refreshDecisions('receipt'); else if (progress) updateQueueButton();
-    if ($('queue').open && (queueMode==='result' || job.running) && (progress || changed)) showQueueResult();
-  }).catch(()=>{ if ($('queue').open) $('queueMessage').textContent='无法读取处理进度，请检查工作台连接。'; })
-    .finally(()=>{ statusRequest=null; });
+    let renderedResult=false;
+    if (changed) {
+      refreshDecisions('receipt');
+      if ($('queue').open && queueMode==='result' && !requesting) renderedResult=true;
+    } else if (progress) {
+      updateQueueButton();
+      if ($('queue').open && queueMode==='result' && !requesting) renderedResult=true;
+    }
+    if ($('queue').open && !renderedResult) {
+      if ((queueMode==='result' || job.running) && (progress || changed || recovered)) showQueueResult();
+      else if (recovered && queueMode==='preview') $('queueMessage').textContent='';
+    }
+  }).catch(()=>{
+    pollFailed=true;
+    if ($('queue').open) $('queueMessage').textContent='无法读取处理进度，请检查工作台连接。';
+  }).finally(()=>{ statusRequest=null; });
   return statusRequest;
 }
 function scheduleQueuePoll() {
@@ -130,7 +156,12 @@ $('openQueue').onclick=async()=>{
   try {
     await pollQueue();
     if (queueJob.running || (queueJob.rows.length && (!candidates().length || queueJob.message))) showQueueResult(); else previewQueue();
-    if (!$('queue').open) $('queue').showModal();
+    if (pollFailed) $('queueMessage').textContent='无法读取最新处理进度，当前显示本地缓存，请检查工作台连接。';
+    if (!$('queue').open) {
+      $('queue').showModal();
+      document.body.style.overflow='hidden';
+      scheduleQueuePoll();
+    }
   } finally { openingQueue=false; }
 };
 function rememberChoice(box) {
@@ -189,7 +220,7 @@ $('queueConfirm').onclick=async()=>{
     await window.guanxuUnfollow('start',{stamp:snapshotAt,rows:selected.map(d=>({sec:d.sec_uid,rev:d.rev}))});
     queueMode='result';
     if (statusRequest) await statusRequest;
-    await pollQueue(); showQueueResult();
+    await pollQueue(); showQueueResult(); scheduleQueuePoll();
   } catch (err) {
     const msg=String(err.message).split('\n')[0].replace(/^.*?Error: /,'');
     if (msg.includes('已有取关任务')) {
@@ -206,6 +237,10 @@ $('queueConfirm').onclick=async()=>{
 };
 $('queuePrevious').onclick=()=>{ if (requesting) return; if (queueMode==='result') previewQueue(); else showQueueResult(); };
 $('queueClose').onclick=$('queueReturn').onclick=()=>$('queue').close();
+$('queue').addEventListener('close',()=>{
+  if (typeof lbEl === 'undefined' || !lbEl?.open) document.body.style.overflow='';
+  scheduleQueuePoll();
+});
 if (onlineQueue) {
   void pollQueue();
   scheduleQueuePoll();

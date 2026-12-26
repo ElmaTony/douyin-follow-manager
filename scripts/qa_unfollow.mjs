@@ -90,6 +90,20 @@ try {
     try{await guanxuUnfollow('start',{stamp:snapshotAt,rows:[{sec:'sample-a',rev:'superseded'}]});}catch{return true;}return false;
   });
   assert.ok(stale);
+  const badRowRejected=await page.evaluate(async()=>{
+    try{await guanxuUnfollow('start',{stamp:snapshotAt,rows:[null]});}catch(e){return String(e.message).includes('名单无效');}return false;
+  });
+  assert.ok(badRowRejected, '畸形 null 列表项应被桥接拦截');
+  // 验证轮询短暂失败后一旦恢复正常，错误提示应自动清除而不滞留
+  await page.evaluate(async () => {
+    const orig = window.guanxuUnfollow;
+    window.guanxuUnfollow = async () => { throw new Error('offline'); };
+    await pollQueue();
+    window.guanxuUnfollow = orig;
+  });
+  assert.match(await page.locator('#queueMessage').innerText(), /无法读取处理进度/);
+  await page.evaluate(async () => { await pollQueue(); });
+  assert.equal(await page.locator('#queueMessage').innerText(), '', '轮询恢复正常后应清除断连提示');
   const before=JSON.parse(fs.readFileSync('data/snapshot_latest.json','utf8'));
   save('snapshot_latest',{...before,exported_at:'2025-05-02T12:00:00.000Z'});
   await page.locator('#queueConfirm').click();

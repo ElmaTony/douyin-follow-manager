@@ -109,6 +109,7 @@ try {
   if (ok > 0 && remaining.length > 0 && remaining.length <= 20) {
     log(`尾声补采：对 ${remaining.length} 位偶发失败账号自动重试 1 次`);
     await sleep(3000);
+    let retryDone = 0;
     for (const [sec, a] of remaining) {
       try {
         a.posts = await readRecentWorks(page, sec, COMMON);
@@ -120,7 +121,9 @@ try {
         a.aigc_n = a.posts.filter((p) => p.ai).length;
         a.n_visible = a.posts.length;
         ok++;
+        retryDone++;
         if (!a.n_visible) empty++;
+        if (retryDone % 5 === 0) saveProgress();
       } catch (e) {
         a.fetch = 'ERR:' + e.message.slice(0, 30);
         if (page.isClosed?.()) { saveProgress(); throw new Error('采集窗口已关闭，已保存作品进度，重新在线更新即可续采'); }

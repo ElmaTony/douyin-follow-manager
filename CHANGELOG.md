@@ -1,5 +1,45 @@
 # 更新记录 / Changelog
 
+## [v0.6.1](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.6.1) · 2026-12-26
+
+### 全页面交互链路缺陷修复、双主题视觉深化与后端加固
+
+- **审阅画廊全链路交互 BUG 修复**：
+  - **跨标签页同步与焦点保护**：修复 `scripts/gallery-client.js` 中跨标签页 `storage` 快速同步移除卡片时无条件抢占当前页面（如搜索框）焦点的问题；同步修复筛选视图下另一页标记当前灯箱账号导致其被筛除时灯箱未自动关闭并提示的问题。
+  - **列表页快捷键与存储容错**：为列表页补齐全局 `Z` 撤销快捷键（与按钮提示一致）；修复浏览器 `localStorage` 不可写或受限时主题切换按钮卡死无法二次切换的缺陷；拆分 `restoreView()` 与 `recordDelivery()` 的存储读取容错，并增强 `withDecisionLock()` 在缺少 Web Locks 时的降级与异常区分。
+  - **作品灯箱滚轮、拖拽与异步撤销修复**：将滚轮缩放事件收窄至 `#lbView`，不再吞掉窄屏长文案滚动与顶栏操作；优化滚轮缩放灵敏度并仅在缩小方向启用 `1.05x` 回弹吸附，根除高精度触控板从 100% 放大被死锁弹回的 BUG；拦截右键误触发拖拽、补充拖拽中 `grabbing` 光标并在切图与重开时重置拖拽/边界状态；修复灯箱内异步撤销期间关闭灯箱被强行重弹的问题；为灯箱临时提示补充状态胶囊样式与自动还原；支持 `+`/`-` 长按连续缩放并对图片 `load` 监听器去重。
+  - **在线取关队列优化**：消除 `scripts/gallery-queue.js` 首次轮询与内嵌回执一致时的整页多余重绘；修复轮询短暂断连后报错提示永久滞留及点击打开弹窗吞掉连接失败提示的问题；打开/关闭弹窗与提交任务后立即切换高频轮询；消除结果页双重重绘、保留列表滚动位置并补齐预览重绘后的焦点兜底、弹窗打开锁定底页滚动与 `pageshow` 恢复刷新；`scripts/gallery-unfollow.mjs` 增加畸形 `rows` 元素校验及 `status` 读取瞬时文件锁容错。
+- **WPF 桌面端全页面交互修复**：
+  - **拖放与输入框体验**：修复 `desktop/Desk.cs` 中「账号操作 → 决定名单」`ListFile` 仅挂载 `Drop` 事件导致文件拖放被 WPF `TextBox` 内置逻辑拦截的缺陷（改为 `PreviewDrop` 且不影响普通文本拖放），并新增一键清空按钮 `ClearListFile`。
+  - **迁移台账交互与性能**：为 `DataGrid` 新增 `PreviewMouseRightButtonDown` 精准行命中，右击自动选中对应行、右击空白区清除选中防止误复制旧行；改用 `BulkObservableCollection` 静默批量重置消除刷新时逐行触发数千次视图重排；补齐表头拖拽调宽手柄、搜索框 `Esc` 一键清空、`Ctrl+F` 自动收起筛选下拉与流式左对齐布局。
+  - **账号绑定与日志体验**：修复「查看报告」在隐藏日志页触发 `Flush()` 导致超长报告未自动滚底的问题；修复 `BindAccount` 提前返回路径未先复位运行态导致状态圆点语义偏差的问题；为长昵称账号行补充省略号截断与完整名称悬停提示。
+- **双主题视觉效果深度完善（浅色宣纸 / 深色松烟）**：
+  - **桌面端**：覆盖 `SystemColors.Highlight*` 与 `SystemColors.InactiveSelectionHighlight*`，根除深色松烟模式下台账失焦选中行变惨白系统灰条的问题；为「任务记录」暗色终端局部定制暗色滚动条与自适应外框色；为 `ComboBox`、`ContextMenu`、`ToolTip` 引入抬升弹出层画刷（`PopupSurface`/`PopupEdge`）、柔和投影与键盘焦点环；为「工作台」自检警告补充琥珀提示条容器、优化窑变进度卡暖光晕与画廊插图深色渐隐暗幕，并同步 Windows 11 DWM 窗口边框色（属性 `34`）与高对比度动态响应；底栏「中止任务」统一为 `DangerButton` 样式。
+  - **审阅画廊**：修复浅色模式下深色灯箱内焦点轮廓对比度不足（`2.47:1` → `9.58:1`）及滚动条亮色冲突；改用 `100%` 尺寸与 `cqi` 容器单位消除 Windows `scrollbar-gutter: stable` 导致的灯箱右偏与按钮贴边裁切；深化深色松烟下 `#queue` 磨砂遮罩与投影、修复已标记卡片悬停阴影覆盖和浅色主题按钮悬停太阳图标内环色差；粘性工具栏改用动态 `--mast-height` 与半透明磨砂；优化 `#linkNotice` 警告胶囊、`#backToSource` 返回药丸、超窄屏顶栏不折行及移动端浮条防撞回顶按钮；画廊新增自动继承桌面端 `data/ui_prefs.json` 主题偏好作为默认主题。
+- **后端脚本健壮性加固**：
+  - `scripts/recent-works.mjs` 补齐 20 秒 `AbortController` 请求超时保护，防止单条作品请求挂死阻塞整轮快照采集。
+  - `scripts/transfer.mjs` 在关注点击后前置抓拍窗口同步检测短时闪现的风控提示，降低漏判风险；`scripts/snapshot_main.mjs` 尾声重试循环每完成 5 条自动保存进度。
+  - `scripts/gallery.mjs`、`scripts/doctor.mjs`、`scripts/gen_stale_gallery.mjs`、`scripts/scan_bans_latest.mjs` 与 `scripts/compare_snapshots.mjs` 统一以 `isValidSnapshot` 与 `Object.hasOwn` 校验旧快照与原型键，根除损坏 `snapshot_previous.json` 误报“上次 0 天”分组变化；`scripts/gen_suspect_gallery.mjs` 统一改名标签为 `较上次改名` 消除双重复徽章并移除重复快照读取；`desktop/status.mjs` 校验台账每行为合法对象。
+
+### English
+
+- **Cross-page review gallery interaction fixes**:
+  - **Cross-tab sync & focus protection**: Stop cross-tab `storage` updates in `scripts/gallery-client.js` from stealing focus (e.g., out of the search box) when removing cards; automatically close the lightbox with a notice if another tab's update filters out the currently viewed author.
+  - **List undo shortcut & storage resilience**: Bind the global `Z` shortcut on list pages to match the button tooltip; keep the theme toggle cycling in memory even when `localStorage` writes fail; isolate `restoreView()` / `recordDelivery()` storage error handling and harden `withDecisionLock()`.
+  - **Lightbox zoom, pan & async undo fixes**: Scope wheel zoom to `#lbView` so narrow-screen caption scrolling works; refine wheel sensitivity and apply `1.05x` snap-back only while zooming out so precision trackpads never get stuck at 100%; ignore non-primary mouse buttons during drag, add `grabbing` cursor, reset drag/bounds on slide change and reopen; prevent closed lightboxes from reopening after an in-flight async undo; auto-restore temporary lightbox status flashes; allow held `+`/`-` zoom keys and deduplicate image `load` listeners.
+  - **In-gallery unfollow queue polish**: Skip redundant full-page re-renders on the initial `pollQueue()` when receipts match embedded data; clear stale disconnect errors once polling recovers and surface initial poll failures when opening the dialog; trigger immediate polling rescheduling on dialog open/close and job start; avoid double result renders, preserve list scroll position, restore focus on preview refreshes, lock background body scroll while open, and refresh queue state on bfcache `pageshow`; validate `rows` entries and tolerate transient Windows registry lock errors during `status` polling in `scripts/gallery-unfollow.mjs`.
+- **WPF desktop interaction fixes**:
+  - **File drag-and-drop & clear controls**: Switch `ListFile` file drop handling in `desktop/Desk.cs` from `Drop` to `PreviewDrop` (without blocking normal text drag-and-drop) so files actually drop into the `TextBox`, and add a quick-clear `ClearListFile` button.
+  - **Migration ledger UX & performance**: Select the clicked row on `PreviewMouseRightButtonDown` (and clear selection on empty-space right-click) so context-menu copy actions always target the intended row; replace per-row updates with `BulkObservableCollection` single-reset refreshes; restore column header resize grippers, `Esc` search clear, dropdown auto-close on `Ctrl+F`, and clean left-aligned fluid search bar sizing.
+  - **Account binding & logs**: Switch to the log page before `Flush()` when clicking **查看报告** so long reports scroll to the bottom; clear `busy`/`stopping` before early-return `Status()` updates in `BindAccount`; add ellipsis trimming and full tooltips to long account names.
+- **Dual-theme visual refinement (Light Paper & Dark Pine-Soot)**:
+  - **Desktop**: Override `SystemColors.Highlight*` and `SystemColors.InactiveSelectionHighlight*` to eliminate bright gray unfocused selection bars in dark mode; apply dark scrollbars and theme-matched rim borders to the task log terminal; elevate `ComboBox`, `ContextMenu`, and `ToolTip` surfaces with shadows and keyboard focus rings; style dashboard warnings in an amber callout box, add warm kiln glow and dark art-veil gradients, sync Windows 11 DWM border color (`34`) and high-contrast updates, and apply `DangerButton` styling to the footer stop button.
+  - **Review galleries**: Raise light-mode focus ring contrast inside the dark lightbox (`2.47:1` → `9.58:1`) and enforce dark scrollbars; replace `100vw` with `100%` + `cqi` container units to eliminate Windows `scrollbar-gutter: stable` lightbox offset/clipping; refine `#queue` dark backdrop/shadow, restore hover elevation on marked cards, fix light-mode sun icon hover ring, use dynamic `--mast-height` + translucent frosted sticky controls, style `#linkNotice` / `#backToSource` pills, prevent narrow-screen nav wrapping and mobile toast/back-to-top overlap; inherit desktop `data/ui_prefs.json` theme as the gallery default when unoverridden.
+- **Backend robustness hardening**:
+  - Add a 20-second `AbortController` timeout to `scripts/recent-works.mjs` fetches.
+  - Capture transient post-click risk patterns alongside restriction toasts in `scripts/transfer.mjs`, and checkpoint every 5 recovered accounts in `scripts/snapshot_main.mjs` end-of-pass retries.
+  - Guard `snapshot_previous.json` with `isValidSnapshot` and own-property lookups across `gallery.mjs`, `doctor.mjs`, `gen_stale_gallery.mjs`, `scan_bans_latest.mjs` and `compare_snapshots.mjs` to eliminate false "0-day previous" activity changes; unify rename badges (`较上次改名`) in `gen_suspect_gallery.mjs` and validate ledger row objects in `desktop/status.mjs`.
+
 ## [v0.6.0](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.6.0) · 2026-12-25
 
 ### 渐进式架构重构、全链路缺陷修复与性能体验升级
