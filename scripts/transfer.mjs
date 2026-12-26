@@ -159,7 +159,7 @@ async function capturePostClickSignals(page, ms = 3000) {
   const deadline = Date.now() + ms;
   const toasts = [];
   const risks = [];
-  while (Date.now() < deadline) {
+  do {
     const hit = await page.evaluate(({ reSrc, riskPatterns }) => {
       const re = new RegExp(reSrc);
       const pre = /^(该用户|无法|账号|用户|内容|对方|暂时|私号|不接收|开启|关注失败|已被|违规|限制|关注请求)/;
@@ -174,21 +174,31 @@ async function capturePostClickSignals(page, ms = 3000) {
     }, { reSrc: TOAST_RE.source, riskPatterns: RISK_PATTERNS }).catch(() => ({ toasts: [], risks: [] }));
     if (hit.risks.length) risks.push(...hit.risks);
     if (hit.toasts.length) toasts.push(...hit.toasts);
-    if (risks.length || toasts.length) break;
+    if (risks.length || toasts.length || Date.now() >= deadline) break;
     await sleep(400);
-  }
+  } while (Date.now() < deadline);
   return { toasts: [...new Set(toasts)], risks: [...new Set(risks)] };
 }
 async function captureToast(page, ms = 3000) {
   return (await capturePostClickSignals(page, ms)).toasts;
 }
 
-const regRaw = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8'));
+let regRaw;
+try {
+  regRaw = JSON.parse(fs.readFileSync('data/unfollow_registry.json', 'utf8'));
+} catch {
+  throw new Error('取关登记表 data/unfollow_registry.json 缺失或解析失败');
+}
 if (!isPlainObject(regRaw) || !isPlainObject(regRaw.entries)) {
   throw new Error('取关登记表 data/unfollow_registry.json 格式错误');
 }
 const registry = regRaw.entries;
-const keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
+let keepRaw;
+try {
+  keepRaw = JSON.parse(fs.readFileSync('data/user_keep_list.json', 'utf8'));
+} catch {
+  throw new Error('保留名单 data/user_keep_list.json 缺失或解析失败');
+}
 if (!isPlainObject(keepRaw) || !Array.isArray(keepRaw.keeps)) {
   throw new Error('保留名单 data/user_keep_list.json 格式错误');
 }
@@ -332,7 +342,7 @@ try {
           const waitTotal = randInt(3500, 5500);
           const clickedAt = Date.now();
           await sleep(400);
-          const earlySignals = await capturePostClickSignals(m.page, Math.min(3100, Math.max(800, waitTotal - 400)));
+          const earlySignals = await capturePostClickSignals(m.page, Math.min(3100, Math.max(0, waitTotal - 400)));
           const elapsed = Date.now() - clickedAt;
           if (elapsed < waitTotal) await sleep(waitTotal - elapsed);
           const sM2 = await readStatus(m.page, t.sec_uid);
@@ -459,7 +469,12 @@ try {
               await sleep(randInt(2500, 4000));
               const handled = await clickConfirm(a.page);
               if (handled) log(`取关确认弹窗 => ${handled}`);
-              await sleep(randInt(3500, 5500));
+              const waitAlt = randInt(3500, 5500);
+              const altWaitStart = Date.now();
+              await sleep(400);
+              const earlyAltSignals = await capturePostClickSignals(a.page, Math.min(2800, Math.max(0, waitAlt - 400)));
+              const altElapsed = Date.now() - altWaitStart;
+              if (altElapsed < waitAlt) await sleep(waitAlt - altElapsed);
               const sA2 = await readStatus(a.page, t.sec_uid);
               if (sA2.follow_status === 0) {
                 t.alt_unfollow = 'done';
@@ -468,7 +483,7 @@ try {
                 t.note = clearNoteParts(t.note, 'alt');
                 log(`小号取关成功`);
               } else {
-                const risk = await riskIn(a.page);
+                const risk = [...new Set([...earlyAltSignals.risks, ...(await riskIn(a.page))])];
                 if (risk.length) {
                   log(`!! 小号风控: ${risk.join(',')} 暂停`);
                   t.note = [clearNoteParts(t.note, 'alt'), 'alt风控:' + risk.join(',')].filter(Boolean).join('; ');

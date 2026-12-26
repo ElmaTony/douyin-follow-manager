@@ -126,7 +126,7 @@ export async function processUnfollow(page, item, { execute = false, stillPendin
       register(item, 'done');
       return { code: 'done', detail: '已取关并登记' };
     }
-    await sitePause(page);
+    await sitePause(page, { checkBody: checksLeft <= 2 });
     if (!confirmed) {
       const btnName = /^(确定|确认|仍然取消关注|确认取消关注|取消关注)$/;
       const scoped = page

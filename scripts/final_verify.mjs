@@ -4,14 +4,13 @@
  *  单条失败自动重载页面重试一次; 结果写 data/verify.json (兼容 finalize.mjs 格式)。
  *  退出码 0=全部读到, 1=有读不到的。
  */
-import { launch, log, sleep } from './lib.mjs';
-import fs from 'node:fs';
+import { launch, loadLedger, log, sleep } from './lib.mjs';
 import { confirmedStatus, isOwner, selfInfo } from './account-checks.mjs';
 import { isFollowingStatus, isLedgerDone, readJson, writeJson } from './core.mjs';
 import { COMMON, fetchProfileOther } from './douyin-api.mjs';
 
 const INCREMENTAL = process.argv.includes('--incremental');
-const rows = JSON.parse(fs.readFileSync('data/ledger.json', 'utf8'));
+const rows = loadLedger();
 const rowSig = (t) => [t.sec_uid, t.main_follow || '', t.main_follow_time || '', t.alt_unfollow || '', t.alt_unfollow_time || ''].join('|');
 
 async function rawStatus(page, secUid) {

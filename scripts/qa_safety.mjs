@@ -1399,3 +1399,48 @@ test('v0.6.1 损坏旧快照防护、改名徽章去重、桌面主题联动与�
   assert.equal(badOverview.ledger, null);
   assert.ok(badOverview.warnings.some((w) => w.includes('台账行格式错误')));
 });
+
+test('v0.6.2 桌面主题联动重建、在线更新同步主题、畸形台账/终验防御与风控捕获', () => {
+  // 1) open_review_env 与 refresh_review 均同步继承 data/ui_prefs.json 中的主题偏好
+  reset();
+  write('ui_prefs.json', { theme: 'dark' });
+  const scene = {
+    count: 1, main: 1, posts: { status_code: 0, aweme_list: [] },
+    listResponse: { status_code: 0, has_more: 0, followings: [{ sec_uid: 'theme-u1', nickname: '主题测试', unique_id: 'tu1', aweme_count: 2 }] },
+  };
+  const refreshed = run('run', scene, ['refresh']);
+  assert.equal(refreshed.status, 0, refreshed.stderr);
+  assert.equal(galleryPayload(read('review_gallery.html')).defaultTheme, 'dark', 'refresh_review 应保留桌面端深色主题偏好');
+
+  write('ui_prefs.json', { theme: 'light' });
+  const future = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(data, 'ui_prefs.json'), future, future);
+  const opened = run('run', { review: true }, ['open', 'review']);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(galleryPayload(read('review_gallery.html')).defaultTheme, 'light', 'open_review_env 检测到 ui_prefs.json 更新后应同步重建画廊主题');
+
+  // 2) doctor 拦截非整数 idx 行、finalize 拦截损坏 verify.json、merge_incremental 拦截非数组 list
+  reset();
+  write('ledger.json', [{ idx: 'bad', sec_uid: sec, nickname: '坏行' }]);
+  const docBad = run('doctor', {});
+  assert.equal(docBad.status, 1);
+  assert.match(docBad.stdout, /\[FAIL\] 台账 ledger\.json/);
+
+  reset();
+  write('verify.json', { selfM: { following_count: 0 }, rows: 'not-array' });
+  assert.notEqual(run('finalize', {}).status, 0);
+
+  write('bad_in.json', { list: {} });
+  assert.notEqual(run('merge_incremental', {}, ['data/bad_in.json']).status, 0);
+
+  // 3) batch_unfollow 执行期间页面正文出现无 ARIA 的风控词时及时暂停
+  reset();
+  fs.rmSync(path.join(data, 'unfollow_state.json'), { force: true });
+  write('risk-body.csv', `昵称,抖音号,sec_uid\n测试,abc,${sec}\n`);
+  const bodyRisk = run('batch_unfollow', {
+    allowClick: true, buttonText: '已关注', main: 1,
+    bodyText: '抖音号：abc 操作过于频繁，请稍后再试',
+  }, ['--list', 'data/risk-body.csv', '--execute']);
+  assert.notEqual(bodyRisk.status, 0);
+  assert.match(bodyRisk.stderr, /平台要求验证或稍后再试/);
+});

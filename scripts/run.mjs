@@ -175,7 +175,7 @@ switch (cmd) {
       const snapRaw = readJson(path.join(dataDir, 'snapshot_latest.json'))?.accounts;
       const snapAccounts = isPlainObject(snapRaw) ? snapRaw : {};
       const ledgerRows = readJson(path.join(dataDir, 'ledger.json'));
-      const bySec = new Map(Array.isArray(ledgerRows) ? ledgerRows.map((r) => [r.sec_uid, r]) : []);
+      const bySec = new Map(Array.isArray(ledgerRows) ? ledgerRows.filter((r) => isPlainObject(r) && r.sec_uid).map((r) => [r.sec_uid, r]) : []);
       const entries = ids.map((id) => {
         const snap = Object.hasOwn(snapAccounts, id) ? snapAccounts[id] : null;
         const row = bySec.get(id);
@@ -221,7 +221,7 @@ switch (cmd) {
   case 'reset-held': {
     const ledgerFile = path.join(ROOT, 'data', 'ledger.json');
     const rows = readJson(ledgerFile);
-    if (!Array.isArray(rows)) {
+    if (!Array.isArray(rows) || !rows.every(isPlainObject)) {
       console.error('台账缺失或格式错误，无法重置。');
       process.exit(1);
     }

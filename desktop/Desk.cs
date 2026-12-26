@@ -25,7 +25,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 
-[assembly: AssemblyVersion("0.6.1.0")]
+[assembly: AssemblyVersion("0.6.2.0")]
 [assembly: AssemblyTitle("关序")]
 [assembly: AssemblyProduct("关序")]
 [assembly: AssemblyDescription("关注迁移与审阅工具")]
@@ -95,6 +95,7 @@ namespace FollowDesk {
         readonly ListCollectionView ledgerView;
         readonly DispatcherTimer timer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(120) };
         readonly DispatcherTimer copyResetTimer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(1600) };
+        readonly DispatcherTimer ledgerNoticeTimer = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(1600) };
         readonly List<Button> localButtons = new List<Button>();
         readonly List<Button> exclusiveButtons = new List<Button>();
         readonly Dictionary<string,string> galleryButtons = new Dictionary<string,string> {{"Review","review"},{"Stale","stale"},{"Suspect","suspect"}};
@@ -165,6 +166,19 @@ namespace FollowDesk {
                 listFileBox.Clear();
                 listFileBox.Focus();
             };
+            listFileBox.PreviewKeyDown+=(s,e)=>{
+                if(e.Key==Key.Escape && !String.IsNullOrEmpty(listFileBox.Text)) {
+                    listFileBox.Clear();
+                    e.Handled=true;
+                }
+            };
+            var limitBox=Get<TextBox>("Limit");
+            limitBox.PreviewKeyDown+=(s,e)=>{
+                if(e.Key==Key.Escape && !String.IsNullOrEmpty(limitBox.Text)) {
+                    limitBox.Clear();
+                    e.Handled=true;
+                }
+            };
             listFileBox.PreviewDragOver+=(s,e)=>{
                 if(!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 var files=e.Data.GetData(DataFormats.FileDrop) as string[];
@@ -211,7 +225,7 @@ namespace FollowDesk {
                     lines.Enqueue("—— 最近自检报告 ——");
                     foreach(var line in File.ReadLines(file,Encoding.UTF8)) lines.Enqueue(line);
                     Get<RadioButton>("NavLog").IsChecked=true;
-                    Flush();
+                    Flush(true);
                 } catch(Exception ex) { Message(ex.Message); }
             };
             var searchBoxInit=Get<TextBox>("Search");
@@ -234,20 +248,41 @@ namespace FollowDesk {
             var rowsGrid=Get<DataGrid>("Rows");
             ledgerView=new ListCollectionView(ledgerItems) { Filter=MatchesLedgerFilter };
             rowsGrid.ItemsSource=ledgerView;
+            ledgerNoticeTimer.Tick+=(s,e)=>{
+                ledgerNoticeTimer.Stop();
+                var notice=Window.FindName("LedgerNotice") as TextBlock;
+                if(notice!=null) notice.Visibility=Visibility.Collapsed;
+            };
             rowsGrid.PreviewMouseRightButtonDown+=(s,e)=>{
                 var hit=e.OriginalSource as DependencyObject;
-                while(hit!=null && !(hit is DataGridRow)) hit=VisualTreeHelper.GetParent(hit);
-                var clickedRow=hit as DataGridRow;
+                if(FindAncestor<System.Windows.Controls.Primitives.DataGridColumnHeader>(hit)!=null ||
+                   FindAncestor<System.Windows.Controls.Primitives.ScrollBar>(hit)!=null) return;
+                var clickedRow=FindAncestor<DataGridRow>(hit);
                 if(clickedRow!=null) {
                     rowsGrid.SelectedItem=clickedRow.Item;
                 } else {
                     rowsGrid.SelectedItem=null;
                 }
             };
+            rowsGrid.ContextMenuOpening+=(s,e)=>{
+                var hit=e.OriginalSource as DependencyObject;
+                if(FindAncestor<System.Windows.Controls.Primitives.DataGridColumnHeader>(hit)!=null ||
+                   FindAncestor<System.Windows.Controls.Primitives.ScrollBar>(hit)!=null) {
+                    e.Handled=true;
+                }
+            };
             Window.PreviewKeyDown+=async(s,e)=>{
                 if(e.Key==Key.F5 && !busy && !refreshing && Keyboard.Modifiers==ModifierKeys.None) {
                     e.Handled=true;
                     await Refresh(true);
+                } else if(Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.D1) {
+                    e.Handled=true; Get<RadioButton>("NavHome").IsChecked=true;
+                } else if(Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.D2) {
+                    e.Handled=true; Get<RadioButton>("NavLedger").IsChecked=true;
+                } else if(Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.D3) {
+                    e.Handled=true; Get<RadioButton>("NavActions").IsChecked=true;
+                } else if(Keyboard.Modifiers==ModifierKeys.Control && e.Key==Key.D4) {
+                    e.Handled=true; Get<RadioButton>("NavLog").IsChecked=true;
                 } else if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control && Get<FrameworkElement>("Ledger").Visibility==Visibility.Visible) {
                     e.Handled=true;
                     var combo=Get<ComboBox>("StatusFilter");
@@ -281,14 +316,33 @@ namespace FollowDesk {
             timer.Tick+=(s,e)=>Flush();
             Window.Loaded+=async(s,e)=>{timer.Start(); await Refresh(false);};
             Window.Closing+=(s,e)=>{ if(busy || galleryOpen) { e.Cancel=true; Stop(true,e); } };
-            Window.Closed+=(s,e)=>{windowClosed=true; timer.Stop(); copyResetTimer.Stop(); theme.Dispose(); reader.Dispose(); runner.Dispose(); galleryRunner.Dispose();};
+            Window.Closed+=(s,e)=>{windowClosed=true; timer.Stop(); copyResetTimer.Stop(); ledgerNoticeTimer.Stop(); theme.Dispose(); reader.Dispose(); runner.Dispose(); galleryRunner.Dispose();};
+        }
+        static T FindAncestor<T>(DependencyObject current) where T : DependencyObject {
+            while(current!=null) {
+                var matched=current as T;
+                if(matched!=null) return matched;
+                current=(current is Visual || current is System.Windows.Media.Media3D.Visual3D)
+                    ? VisualTreeHelper.GetParent(current)
+                    : LogicalTreeHelper.GetParent(current);
+            }
+            return null;
         }
         void CopySelectedRow(Func<LedgerRow,string> selector) {
             var row=Get<DataGrid>("Rows").SelectedItem as LedgerRow;
             if(row==null) return;
             string value=selector(row);
             if(String.IsNullOrEmpty(value)) return;
-            try { Clipboard.SetText(value); } catch(Exception ex) { Message("复制失败："+ex.Message); }
+            try {
+                Clipboard.SetText(value);
+                var notice=Window.FindName("LedgerNotice") as TextBlock;
+                if(notice!=null) {
+                    notice.Text="已复制 ✓";
+                    notice.Visibility=Visibility.Visible;
+                    ledgerNoticeTimer.Stop();
+                    ledgerNoticeTimer.Start();
+                }
+            } catch(Exception ex) { Message("复制失败："+ex.Message); }
         }
         void SyncStatusFromCheckbox(bool pendingChecked) {
             if(syncingStatusFilter) return;
@@ -370,6 +424,7 @@ namespace FollowDesk {
         void Page(string name) {
             foreach(var p in new[]{"Home","Ledger","Actions","Log"}) Get<FrameworkElement>(p).Visibility=p==name?Visibility.Visible:Visibility.Collapsed;
             Get<Button>("ShowLog").Visibility=name=="Log"?Visibility.Collapsed:Visibility.Visible;
+            if(name=="Log") Flush();
         }
         void LocalButton(string name,Func<Task> action) {
             var button=Get<Button>(name); localButtons.Add(button);
@@ -538,6 +593,7 @@ namespace FollowDesk {
             busy=true; stopping=false; Controls(); Status(title+" · 请在浏览器中登录");
             lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
             Get<RadioButton>("NavLog").IsChecked=true;
+            Flush(true);
             Action<string> output=line=>{ lines.Enqueue(line); };
             try {
                 int loginCode=await runner.Run(new[]{"scripts/run.mjs","setup",role,"--login"},output,output);
@@ -619,7 +675,7 @@ namespace FollowDesk {
             if(busy || refreshing || windowClosed || (exclusive && galleryOpen)) return;
             busy=true; stopping=false; Controls(); Status(title+" · 正在运行");
             lines.Enqueue(Environment.NewLine+"["+DateTime.Now.ToString("HH:mm:ss")+"] "+title);
-            if(args.Length==0 || args[0]!="open") Get<RadioButton>("NavLog").IsChecked=true;
+            if(args.Length==0 || args[0]!="open") { Get<RadioButton>("NavLog").IsChecked=true; Flush(true); }
             int warn=0;
             Action<string> output=line=>{
                 if(line.Contains("[WARN]")) Interlocked.Exchange(ref warn,1);
@@ -641,7 +697,7 @@ namespace FollowDesk {
             if(closeRequested) { if(!galleryOpen && !windowClosed) GC.KeepAlive(Window.Dispatcher.BeginInvoke(new Action(Window.Close))); }
             else if(!windowClosed) await Refresh();
         }
-        void Flush() {
+        void Flush(bool forceScroll = false) {
             if(lines.IsEmpty) return;
             var chunk=new StringBuilder(); string line;
             while(chunk.Length<100000 && lines.TryDequeue(out line)) chunk.AppendLine(line);
@@ -654,9 +710,14 @@ namespace FollowDesk {
                 else if(start<current.Length && char.IsLowSurrogate(current[start])) start++;
                 box.Text=current.Substring(start);
             }
-            bool stickToBottom=box.ExtentHeight<=box.ViewportHeight || (box.VerticalOffset+box.ViewportHeight>=box.ExtentHeight-24);
+            bool stickToBottom=forceScroll || box.ExtentHeight<=box.ViewportHeight || (box.VerticalOffset+box.ViewportHeight>=box.ExtentHeight-24);
             box.AppendText(chunk.ToString());
-            if(stickToBottom) box.ScrollToEnd();
+            if(stickToBottom) {
+                box.ScrollToEnd();
+                if(forceScroll) {
+                    Window.Dispatcher.BeginInvoke(new Action(()=>{ if(!windowClosed) box.ScrollToEnd(); }), DispatcherPriority.Loaded);
+                }
+            }
             Get<TextBlock>("LogEmpty").Visibility=Visibility.Collapsed;
             UpdateLogButtons();
         }
@@ -737,8 +798,12 @@ namespace FollowDesk {
             var prevSelected=grid.SelectedItem as LedgerRow;
             int? prevId=prevSelected!=null ? (int?)prevSelected.Id : null;
             var all=data==null || data.ledger==null?new LedgerRow[0]:data.ledger;
+            string rawSearch=Get<TextBox>("Search").Text;
+            searchQuery=rawSearch.Trim();
+            Get<TextBlock>("SearchHint").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Visible:Visibility.Collapsed;
+            Get<Button>("ClearSearch").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Collapsed:Visibility.Visible;
             ledgerItems.ResetWith(all);
-            Filter();
+            UpdateLedgerSummary();
             if(prevId.HasValue) {
                 var match=ledgerItems.FirstOrDefault(r=>r.Id==prevId.Value);
                 if(match!=null && ledgerView.Contains(match)) grid.SelectedItem=match;
@@ -750,6 +815,9 @@ namespace FollowDesk {
             Get<TextBlock>("SearchHint").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Visible:Visibility.Collapsed;
             Get<Button>("ClearSearch").Visibility=String.IsNullOrEmpty(rawSearch)?Visibility.Collapsed:Visibility.Visible;
             ledgerView.Refresh();
+            UpdateLedgerSummary();
+        }
+        void UpdateLedgerSummary() {
             int matched=ledgerView.Count;
             int total=ledgerItems.Count;
             Get<TextBlock>("MatchCount").Text=matched+" / "+total;

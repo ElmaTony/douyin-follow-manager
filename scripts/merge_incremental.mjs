@@ -5,15 +5,18 @@
  *  - 已知账号但台账已完成(alt_unfollow=done 等)且现在仍被小号关注 -> 复位(用户重新关注)
  */
 import { loadLedger, saveLedger } from './lib.mjs';
-import { isLedgerDone, normText, readJson } from './core.mjs';
+import { isLedgerDone, isPlainObject, normText, readJson } from './core.mjs';
 import fs from 'node:fs';
 
 const IN = process.argv[2];
 if (!IN) { console.error('用法: node scripts/merge_incremental.mjs <导出json>'); process.exit(1); }
-const fresh = JSON.parse(fs.readFileSync(IN, 'utf8')).list;
+const freshRaw = JSON.parse(fs.readFileSync(IN, 'utf8'));
+const fresh = freshRaw?.list;
+if (!Array.isArray(fresh)) throw new Error('导入的小号关注列表格式错误');
 const rows = loadLedger();
-const bySec = new Map(rows.map((r) => [r.sec_uid, r]));
-const registry = readJson('data/unfollow_registry.json')?.entries || {};
+const bySec = new Map(rows.filter(isPlainObject).map((r) => [r.sec_uid, r]));
+const regRaw = readJson('data/unfollow_registry.json')?.entries;
+const registry = isPlainObject(regRaw) ? regRaw : {};
 let nextIdx = rows.reduce((max, r) => (r.idx > max ? r.idx : max), 0) + 1;
 const addedRows = [], refollowedRows = [];
 for (const it of fresh) {

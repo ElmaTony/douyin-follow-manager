@@ -1,6 +1,6 @@
 /** 根据最终复核结果输出台账与逐条对照表。 */
 import { loadLedger, toCsv } from './lib.mjs';
-import { isFollowingStatus, reportCsvText, writeTextAtomic } from './core.mjs';
+import { isFollowingStatus, isPlainObject, reportCsvText, writeTextAtomic } from './core.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,8 @@ toCsv(rows, path.join(dataDir, 'ledger.csv'));
 const verifyFile = path.join(dataDir, 'verify.json');
 if (!fs.existsSync(verifyFile)) throw new Error('缺少终验结果 data/verify.json，请先运行 final_verify.mjs');
 const vj = JSON.parse(fs.readFileSync(verifyFile, 'utf8'));
-const vmap = new Map(vj.rows.map((r) => [r.idx, r]));
+if (!isPlainObject(vj) || !Array.isArray(vj.rows)) throw new Error('终验结果 data/verify.json 格式错误');
+const vmap = new Map(vj.rows.filter(isPlainObject).map((r) => [r.idx, r]));
 
 // 逐条核对表
 const cols = ['idx', 'nickname', 'douyin_id', '台账大号', '台账小号', '实际大号', '实际小号', '结论'];

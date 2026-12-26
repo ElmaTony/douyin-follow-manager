@@ -41,7 +41,9 @@ function recordFor(sec) {
   let parsed = null;
   try {
     const r = JSON.parse(raw);
-    parsed = r && typeof r === 'object' && !Array.isArray(r) ? r : null;
+    const validMark = r && typeof r === 'object' && !Array.isArray(r) &&
+      (r.mark === 'keep' || r.mark === 'unf' || r.mark === 'none');
+    parsed = validMark ? r : null;
   } catch { parsed = null; }
   recordRawCache.set(sec, { raw, parsed });
   return parsed;

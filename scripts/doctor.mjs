@@ -48,7 +48,7 @@ if (Array.isArray(ledger)) {
   const idxs = ledger.map((r) => r?.idx).filter((n) => Number.isInteger(n));
   const dup = ledger.length - new Set(idxs).size;
   const dupSec = ledger.length - new Set(ledger.map((r) => r?.sec_uid).filter(Boolean)).size;
-  const badRows = ledger.filter((r) => !r || typeof r !== 'object' || !r.sec_uid || !r.idx).length;
+  const badRows = ledger.filter((r) => !isPlainObject(r) || !r.sec_uid || !Number.isInteger(r.idx) || r.idx < 1).length;
   add(dup === 0 && dupSec === 0 && badRows === 0 ? 'PASS' : 'FAIL', '台账 ledger.json',
     `${ledger.length} 条, 重复idx ${dup}, 重复账号 ${dupSec}, 缺字段 ${badRows}, 最大idx ${idxs.reduce((m, x) => (x > m ? x : m), 0)}`);
   const pending = ledger.filter(isLedgerPending);

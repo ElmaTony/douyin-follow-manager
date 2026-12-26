@@ -163,7 +163,7 @@ function changeView({ keepSearch = false } = {}) {
   })); } catch {}
   render();
 }
-let toastTimer, lbStatusTimer;
+let toastTimer, lbToastTimer;
 function syncLbReviewStatus() {
   if (typeof lbEl === 'undefined' || !lbEl?.open) return;
   const d = byId.get(lb.sec);
@@ -173,16 +173,24 @@ function syncLbReviewStatus() {
   const statusEl = $('lbReviewStatus');
   statusEl.textContent = locked || ({ keep: '已标保留', unf: '已标取关', conflict: '旧标记冲突 · 请重新选择' }[mark] || '未标记');
   statusEl.dataset.state = locked ? 'locked' : (mark || 'none');
+  $('lbKeep')?.setAttribute('aria-pressed', String(!locked && mark === 'keep'));
+  $('lbUnf')?.setAttribute('aria-pressed', String(!locked && mark === 'unf'));
+}
+function hideLbToast() {
+  clearTimeout(lbToastTimer);
+  lbToastTimer = null;
+  $('lbToast')?.classList.remove('on');
 }
 function flashLbStatus(message) {
   if (typeof lbEl === 'undefined' || !lbEl?.open) return;
-  const statusEl = $('lbReviewStatus');
-  statusEl.textContent = message;
-  statusEl.dataset.state = 'notice';
-  clearTimeout(lbStatusTimer);
-  lbStatusTimer = setTimeout(() => {
-    lbStatusTimer = null;
-    syncLbReviewStatus();
+  const toastEl = $('lbToast');
+  if (!toastEl) return;
+  toastEl.textContent = message;
+  toastEl.classList.add('on');
+  clearTimeout(lbToastTimer);
+  lbToastTimer = setTimeout(() => {
+    lbToastTimer = null;
+    toastEl.classList.remove('on');
   }, 2800);
 }
 function toast(message) {
@@ -499,18 +507,24 @@ async function undoDecision(showInViewer) {
       const message = same ? '已撤销：'+author.nickname : '此决定已有更新，已保留较新的标记';
       if (showInViewer && lbEl.open && same && visible.includes(author) && author.covers?.length) {
         openLb(last.sec,last.index || 0);
-        $('lbReviewStatus').textContent=message;
+        flashLbStatus(message);
         return;
       }
       if (lbEl.open) {
         if (visible.includes(byId.get(lb.sec))) {
           renderLb();
-          $('lbReviewStatus').textContent=message;
+          flashLbStatus(message);
         } else {
           closeLb();
           toast(message);
         }
-      } else toast(message);
+      } else {
+        toast(message);
+        if (document.activeElement === $('undo') && !latestUndo()) {
+          const restoredCard = $('content').querySelector('.card[data-sec="'+CSS.escape(last.sec)+'"]');
+          (restoredCard?.querySelector('.b-unf:not(:disabled), .b-keep:not(:disabled), .cover') || $('markFilter'))?.focus({preventScroll:true});
+        }
+      }
     });
   } finally {
     undoing = false;
@@ -519,10 +533,29 @@ async function undoDecision(showInViewer) {
 }
 $('undo').addEventListener('click',e=>{ if(e.detail<=1) undoDecision(false); });
 function refreshDecisions(reason='other-tab') {
+  const active = document.activeElement;
+  const activeCard = active?.closest?.('.card');
+  const activeSec = activeCard?.dataset?.sec || '';
+  const activeIdx = activeSec ? visible.findIndex(d => d.sec_uid === activeSec) : -1;
+  const activeMark = active?.dataset?.mark || '';
+  const activeIsCover = Boolean(active?.classList?.contains('cover'));
+  const activeCoverIdx = activeIsCover ? active.dataset.i : '';
   state = readMarks(); historyStack = readHistory(); updateUndo(); render();
   if (lbEl.open) {
     if (visible.includes(byId.get(lb.sec))) renderLb();
     else { closeLb(); toast(reason==='receipt' ? '此账号已登记取关' : '此账号的标记已在其他窗口更改'); }
+  } else if (activeSec && (!document.activeElement || document.activeElement === document.body)) {
+    let targetCard = $('content').querySelector('.card[data-sec="'+CSS.escape(activeSec)+'"]');
+    if (!targetCard && visible.length) {
+      const nextSec = visible[Math.min(Math.max(0, activeIdx), visible.length - 1)].sec_uid;
+      targetCard = $('content').querySelector('.card[data-sec="'+CSS.escape(nextSec)+'"]');
+    }
+    const targetEl = targetCard && (
+      (activeMark && targetCard.querySelector('[data-mark="'+activeMark+'"]:not(:disabled)')) ||
+      (activeIsCover && (targetCard.querySelector('.cover[data-i="'+activeCoverIdx+'"]') || targetCard.querySelector('.cover'))) ||
+      targetCard.querySelector('.b-unf:not(:disabled), .b-keep:not(:disabled), .cover')
+    );
+    (targetEl || $('markFilter'))?.focus({preventScroll:true});
   }
 }
 window.addEventListener('storage', e => {
@@ -533,6 +566,7 @@ window.addEventListener('storage', e => {
   }
   if (e.key?.startsWith(decisionPrefix)) {
     const sec=e.key.slice(decisionPrefix.length);
+    if (typeof skippedInPreview !== 'undefined') skippedInPreview.delete(sec);
     if (!byId.has(sec)) { state=readMarks(); updateExport(); return; }
     const row=$('content').querySelector('.card[data-sec="'+CSS.escape(sec)+'"]');
     if (row && !fixedLabel(byId.get(sec))) {
@@ -564,6 +598,16 @@ $('conflicts').addEventListener('click',()=>{
 $('search').addEventListener('compositionstart', () => { searchComposing = true; });
 $('search').addEventListener('compositionend', () => { searchComposing = false; changeView({ keepSearch: true }); });
 $('search').addEventListener('input', e => { if (!searchComposing && !e?.isComposing) changeView({ keepSearch: true }); });
+$('search').addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || searchComposing) return;
+  e.preventDefault();
+  if ($('search').value) {
+    $('search').value = '';
+    changeView({ keepSearch: true });
+  } else {
+    $('search').blur();
+  }
+});
 $('sortOrder').addEventListener('change', changeView);
 $('markFilter').addEventListener('change', changeView);
 $('multiOnly').addEventListener('change', changeView);

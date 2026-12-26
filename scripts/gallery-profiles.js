@@ -99,9 +99,14 @@ function pendingBatch() {
 }
 function rowPos() {
   const remaining = pendingBatch(), size=Number(batchSize.value);
-  $('btnRow').disabled = !remaining.length || copyingBatch;
-  $('btnRowReset').disabled = copyingBatch || !visible.length || (replayBatch && cursor===0) || (!cursor && !visible.some(d=>deliveries.has(d.sec_uid)));
-  $('btnRow').textContent = size===1 ? '打开下一位主页' : '打开下 5 位主页';
+  const btnRow = $('btnRow'), btnRowReset = $('btnRowReset');
+  const wasBtnRowFocused = document.activeElement === btnRow;
+  btnRow.disabled = !remaining.length || copyingBatch;
+  btnRowReset.disabled = copyingBatch || !visible.length || (replayBatch && cursor===0) || (!cursor && !visible.some(d=>deliveries.has(d.sec_uid)));
+  btnRow.textContent = size===1 ? '打开下一位主页' : '打开下 5 位主页';
+  if (wasBtnRowFocused && btnRow.disabled && !copyingBatch) {
+    (!btnRowReset.disabled ? btnRowReset : batchSize)?.focus({preventScroll:true});
+  }
   if (!visible.length) { $('rowPos').textContent=''; return; }
   if (!remaining.length) { $('rowPos').textContent='当前结果的主页链接已处理完'; return; }
   const first=visible.indexOf(remaining[0])+1;
@@ -140,12 +145,12 @@ $('btnRow').addEventListener('click', async e=>{
   const rest=batch.slice(opened);
   if (!rest.length) { rowPos(); toast('已打开 '+opened+' 个主页'); return; }
   copyingBatch=true; rowPos();
-  const pendingCursor=cursor;
+  const pendingCursor=cursor, sig=viewSignature();
   try {
     await navigator.clipboard.writeText(rest.map(d=>profile(d.sec_uid)).join('\n'));
     for (const d of rest) recordDelivery(d.sec_uid,'copied');
-    const last=view.indexOf(rest.at(-1));
-    if (view===visible && pendingCursor===cursor && last>=cursor) setCursor(last+1);
+    const last=visible.indexOf(rest.at(-1));
+    if (viewSignature()===sig && pendingCursor===cursor && last>=cursor) setCursor(last+1);
     toast(opened ? '已打开 '+opened+' 个，另 '+rest.length+' 个链接已复制' : '浏览器拦截了弹窗，已复制 '+rest.length+' 个主页链接');
   } catch { toast('剩余主页链接未能复制，可允许弹窗后重试'); }
   finally { copyingBatch=false;rowPos(); }

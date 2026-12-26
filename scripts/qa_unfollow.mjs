@@ -118,6 +118,7 @@ try {
   await page.waitForFunction(()=>!queueJob.running && queueJob.rows.length===2,null,{timeout:35000});
   assert.deepEqual(clicked,['sample-a']);
   assert.equal(await page.locator('#queueTitle').innerText(),'上批取关结果');
+  assert.ok(await page.evaluate(() => document.getElementById('queue').contains(document.activeElement)), '切换至取关结果视图时焦点应保持在弹窗内');
   const statusClasses=await page.locator('#queueRows em').evaluateAll(els=>els.map(e=>e.className));
   assert.ok(statusClasses.includes('q-ok') && statusClasses.includes('q-err'), '结果行应带 q-ok/q-err 语义样式类');
   await page.setViewportSize({width:320,height:650});
@@ -254,6 +255,15 @@ try {
   await midFlightPage.locator('#queueConfirm').click();
   await midFlightPage.waitForFunction(()=>!queueJob.running && queueJob.rows[0]?.sec==='sample-c' && queueJob.rows[0]?.code==='skipped');
   assert.deepEqual(clicked,['sample-a','sample-b']);
+  await context.close();
+  // 验证损坏的 gallery_unfollow_last.json（rows 含 null 元素）不会导致画廊桥接崩溃
+  save('gallery_unfollow_last', { running: false, rows: [null], message: '' });
+  const badBatchPage = await reopen();
+  await badBatchPage.locator('#openQueue').click();
+  assert.match(await badBatchPage.locator('#queueMessage').innerText(), /无法读取/);
+  // 验证点击弹窗外遮罩可关闭 #queue 并恢复焦点
+  await badBatchPage.mouse.click(5, 5);
+  assert.equal(await badBatchPage.locator('#queue').evaluate(el => el.open), false, '点击弹窗外遮罩应关闭待取关弹窗');
   assert.deepEqual(errors,[]);
   console.log('画廊内确认、跨页进度、排除与去重、过期标记、部分失败重试、标记变更跳过、登记与导出通过');
 } finally {

@@ -1,5 +1,41 @@
 # 更新记录 / Changelog
 
+## [v0.6.2](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.6.2) · 2026-12-26
+
+### 全页面交互链路深层缺陷修复、双主题视觉精修与后端联动加固
+
+- **审阅画廊全页面交互 BUG 修复**：
+  - **灯箱缩放边界与独立通知解耦**：修复 `scripts/gallery-lightbox.js` 中 `maxTranslate()` 误乘 `(scale - 1.05) / 0.95` 导致 `1.0x–1.99x` 区间图片边缘被锁死无法拖出视口、且轻度放大时以指针为中心的缩放偏移异常的 BUG；补齐图片未加载完成时的缩放拦截与 `lostpointercapture` 拖拽兜底清理；在 `<dialog id="lb">` 内新增独立浮层通知 `#lbToast`，根除灯箱内撤销/失败提示直接覆写并永久粘死 `#lbReviewStatus` 状态胶囊的问题，同时为 `#lbKeep`/`#lbUnf` 同步 `aria-pressed` 选中态。
+  - **待取关弹窗焦点、竞态与错误提示修复**：修复 `scripts/gallery-queue.js` 中 `previewQueue()` 覆写清空后端损坏记录恢复提示的 BUG；为 `showQueueResult()` 与弹窗打开/关闭补齐焦点恢复，防止结果视图隐藏复选框后焦点跌落到 `document.body`；防止灯箱与待取关弹窗双层模态叠加；修复 `pollQueue()` 提交瞬间旧轮询抢跑切换视图以及断连恢复误清刚刷新的审阅变更提示的竞态；支持点击弹窗外遮罩安全关闭并严格校验复选框 `change` 事件源。
+  - **列表页键盘流、跨页同步与存储校验**：为画廊 `#search` 搜索框补齐 `Escape` 一键清空与二次 `Escape` 失焦；修复列表页撤销最后一笔标记及打开最后一批主页后因按钮禁用导致的焦点丢失；增强跨标签页完整重绘时的卡片焦点恢复与 `skippedInPreview` 清理，并修正剪贴板降级批量复制期间并发移除无关卡片漏推 `cursor` 的问题；在 `scripts/gallery-decisions.js` 的 `recordFor()` 中校验 `mark` 合法枚举，防止损坏记录导致账号从统计数字中蒸发。
+- **WPF 桌面端全页面交互 BUG 修复**：
+  - **台账右键安全命中与复制反馈**：修复 `desktop/Desk.cs` 右键命中非 `Visual` 节点（如 `Run`）时调用 `VisualTreeHelper.GetParent` 可能抛异常的风险；右击表头或滚动条时不再误清选中行或弹出全禁用菜单；台账行复制新增独立轻量内联提示 `LedgerNotice`（「已复制 ✓」）而不篡改底栏任务状态；消除 `ShowData()` 刷新台账时的双重过滤重排。
+  - **任务记录滚底与快捷操作**：修复用户在「任务记录」上翻查看旧日志后启动新任务或点击「查看报告」时未自动滚到底部的问题（通过 `Flush(true)` 在布局完成后强制滚底），切入日志页立即刷出缓存行消除延迟感；新增 `Ctrl+1/2/3/4` 四页快捷切换，以及名单路径和上限输入框 `Esc` 一键清空。
+  - **高对比度与配置持久化加固**：修复 `desktop/Theme.cs` 在切换至 Windows 高对比度模式后未将先前写入的 DWM 标题栏与边框颜色重置为系统默认值的 BUG；`SaveThemeMode()` 改为合并写入 `data/ui_prefs.json` 保留扩展字段并增加文件替换瞬时锁重试。
+- **双主题视觉效果深度完善（浅色宣纸 / 深色松烟）**：
+  - **桌面端**：消除所有自定义焦点环控件（`Button`、`RadioButton`、`CheckBox`、`ComboBox`、`DataGridRow`/`DataGridCell`）叠加 Win32 原生点状虚线焦点框的违和感；修复台账选中行 1px 列间细缝并让表头默认透明贴合顶部圆角；为台账语义徽章增加 1px 印章边框（`SageEdge`/`CautionEdge`/`DangerEdge`）；优化深浅宣纸/松烟纹理颗粒为暖象牙与茶褐微粒；统一顶栏三态主题图标为双层矢量（半圆明暗 / 太阳 / 实心弯月）；为画廊插图加柔和内描边、底栏状态圆点加语义光晕、搜索/路径清除按钮改用克制圆润样式，并为 `TextBox`/`CheckBox` 补齐禁用态、导航悬停提亮与日志终端高对比度选区。
+  - **审阅画廊**：顶栏主题切换图标同步升级为与桌面端完全同源的清晰三态矢量 SVG（彻底消除深色弯月外环违和感）；显式定制 `<select><option>` 深色面板配色防止手动切深色时下拉项泛白；深化卡片封面悬停微缩放、磨砂角标、印章边框、展开作品列表柔和容器底色与嵌套区域细滚动条；新增灯箱独立审阅条底带、`#lbKeep`/`#lbUnf` 勾选高亮与 `#lbToast` 浮动提示胶囊。
+- **后端全链路联动与健壮性加固**：
+  - **桌面与画廊主题偏好闭环同步**：将 `data/ui_prefs.json` 纳入 `scripts/open_review_env.mjs` 变更检测与 `scripts/refresh_review.mjs` 暂存目录拷贝清单，桌面端切换主题后打开或在线更新画廊无缝继承最新主题。
+  - **风控捕获与畸形 JSON 防御**：`scripts/transfer.mjs` 在小号取关等待窗口内复用前置风控采样（并消除测试空转开销）；`scripts/unfollow-action.mjs` 在取关确认轮询后半程开启正文风控词检测；`scripts/gallery-unfollow.mjs`、`scripts/build_suspects_latest.mjs`、`scripts/run.mjs`、`scripts/doctor.mjs`、`scripts/merge_incremental.mjs`、`scripts/final_verify.mjs` 与 `scripts/finalize.mjs` 统一补齐数组/对象行校验与原型键防护。
+
+### English
+
+- **Review gallery cross-page interaction fixes**:
+  - **Lightbox pan bounds & decoupled toasts**: Fix `maxTranslate()` in `scripts/gallery-lightbox.js` multiplying overflow by `(scale - 1.05) / 0.95`, which locked panning near image edges across `1.0x–1.99x` and broke pointer-anchored zoom at low zoom levels; guard zoom actions until images finish loading and clear drag state on `lostpointercapture`; add an in-dialog `#lbToast` overlay inside `<dialog id="lb">` so undo/status notices never overwrite or freeze `#lbReviewStatus`, and sync `aria-pressed` on `#lbKeep`/`#lbUnf`.
+  - **Unfollow queue focus, races & error display**: Stop `previewQueue()` in `scripts/gallery-queue.js` from wiping backend corrupt-batch recovery messages when `rows` is empty; restore focus inside `showQueueResult()` and on dialog open/close; prevent opening `#queue` on top of an open lightbox; guard `pollQueue()` auto-switches with `!requesting` and preserve freshly rendered mark-change notices on reconnect; support clicking the outer backdrop to close `#queue` and validate checkbox `change` targets.
+  - **Keyboard flow, cross-tab sync & storage validation**: Support `Escape` to clear `#search` and blur on a second press; restore focus when the last undo or last batch profile open disables its trigger button; restore card focus on full cross-tab `refreshDecisions()` re-renders, clear `skippedInPreview` on storage updates and keep clipboard-fallback cursor advancement accurate across unrelated row removals; validate `mark` values in `recordFor()` so corrupt entries never vanish from counters.
+- **WPF desktop interaction fixes**:
+  - **Safe right-click hit-testing & ledger feedback**: Traverse non-`Visual` nodes safely in `desktop/Desk.cs`, ignore right-clicks on column headers and scrollbars instead of clearing selection or opening disabled menus, show an inline `LedgerNotice`（「已复制 ✓」）on row copy without disturbing the status bar, and remove redundant double filtering on `ShowData()`.
+  - **Task log auto-scroll & shortcuts**: Force scroll-to-end after layout (`Flush(true)`) when opening reports or starting new tasks even if the user scrolled up earlier, flush pending log lines immediately when entering the log tab, and add `Ctrl+1/2/3/4` page shortcuts plus `Esc` clear for list-file and limit inputs.
+  - **High-contrast & prefs hardening**: Reset Windows 11 DWM caption/border attributes to system defaults when switching into High Contrast in `desktop/Theme.cs`; preserve unknown keys in `data/ui_prefs.json` with retry-protected atomic replacement.
+- **Dual-theme visual refinement (Light Paper & Dark Pine-Soot)**:
+  - **Desktop**: Suppress default Win32 dotted `FocusVisualStyle` across custom-focused controls, eliminate 1px inter-column selection seams and square header corners in the migration ledger, add 1px semantic borders to status badges, warm up paper/pine-soot grain particles, unify the dual-layer vector theme icon (split circle / sun / crescent), add gallery artwork inner framing, status dot halos, understated clear buttons, disabled states for `TextBox`/`CheckBox`, brighter nav hover, and high-contrast log selections.
+  - **Review galleries**: Replace the CSS box-shadow theme icon with crisp inline vector SVGs matching the desktop app, style `<select><option>` dark dropdown backgrounds, refine card cover hover zoom, frosted index pills, badge borders, open `<details class="works">` panels and thin nested scrollbars, and style the lightbox review band, active `aria-pressed` review buttons and `#lbToast`.
+- **Backend sync & robustness hardening**:
+  - Sync `data/ui_prefs.json` through both `scripts/open_review_env.mjs` and `scripts/refresh_review.mjs` so desktop theme changes carry into newly opened or refreshed galleries.
+  - Sample transient risk signals during alt-side unfollow waits in `scripts/transfer.mjs` (avoiding busy-wait overhead in mock tests), enable body risk detection in late polling rounds of `scripts/unfollow-action.mjs`, and harden malformed row/object checks across `gallery-unfollow.mjs`, `build_suspects_latest.mjs`, `run.mjs`, `doctor.mjs`, `merge_incremental.mjs`, `final_verify.mjs`, and `finalize.mjs`.
+
 ## [v0.6.1](https://github.com/ElmaTony/douyin-follow-manager/releases/tag/v0.6.1) · 2026-12-26
 
 ### 全页面交互链路缺陷修复、双主题视觉深化与后端加固

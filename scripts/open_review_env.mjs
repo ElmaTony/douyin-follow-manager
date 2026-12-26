@@ -35,6 +35,7 @@ const commonDeps = [
   'unfollow_registry.json',
   'review_pending.json',
   'gallery_preset_keep.json',
+  'ui_prefs.json',
 ];
 const needUpgrade = new Set();
 const existingKinds = [];

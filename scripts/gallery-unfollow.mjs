@@ -35,7 +35,7 @@ function restoreBatch() {
   let batch;
   try {
     batch=JSON.parse(fs.readFileSync(lastBatchFile,'utf8'));
-    if (!batch || typeof batch!=='object' || !Array.isArray(batch.rows)) throw new Error('invalid');
+    if (!isPlainObject(batch) || !Array.isArray(batch.rows) || !batch.rows.every(isPlainObject)) throw new Error('invalid');
   } catch {
     const reset={running:false,rows:[],message:'上批取关记录无法读取，请重新核对待取关名单。'};
     try { writeJson(lastBatchFile,reset); } catch {}

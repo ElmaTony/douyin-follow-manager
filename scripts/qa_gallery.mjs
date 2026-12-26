@@ -477,6 +477,13 @@ try {
     await page.mouse.wheel(0, -10);
     await page.waitForTimeout(40);
     assert.ok(await page.evaluate(() => lb.scale > 1), '高精度触控板小步滚轮应能平滑脱离 100% 放大');
+    // 验证 1.35x 中等放大时 maxTranslate 等于真实物理溢出，不再被衰减锁死拖拽边缘
+    const midZoomBounds = await page.evaluate(() => {
+      setScale(1.35, null, false);
+      const f = fitRects();
+      return { maxTy: lb.maxTy, expected: Math.max(0, (f.h * 1.35 - f.vh) / 2) };
+    });
+    assert.ok(Math.abs(midZoomBounds.maxTy - midZoomBounds.expected) < 1, '中等倍率下平移边界应与真实溢出一致');
     await page.keyboard.press('0');
     assert.ok(!await page.locator('#lbZoom').isVisible(), '按 0 应再次重置缩放');
     await page.locator('.slide img.active').dblclick();
@@ -504,7 +511,20 @@ try {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'search', '按 / 应聚焦搜索框');
     await page.locator('#search').fill('主厨 菜谱');
     assert.equal(await page.locator('.card').count(), 1, '多关键词空格搜索应同时匹配昵称与文案');
-    await page.locator('#search').fill('');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#search').inputValue(), '', '搜索框非空时按 Escape 应一键清空');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'search');
+    await page.keyboard.press('Escape');
+    assert.notEqual(await page.evaluate(() => document.activeElement?.id), 'search', '搜索框已空时再按 Escape 应退出聚焦');
+    // 验证损坏的决定存储值被安全忽略，不导致账号从统计数蒸发
+    const bogusCheck = await page.evaluate(() => {
+      const k = decisionPrefix + 'triple-a';
+      localStorage.setItem(k, JSON.stringify({ mark: 'corrupted_val', rev: 'bad', at: new Date().toISOString() }));
+      const m = readMarks(['triple-a']);
+      localStorage.removeItem(k);
+      return m['triple-a'] ?? null;
+    });
+    assert.equal(bogusCheck, null, '非法 mark 值必须被 recordFor 过滤忽略');
     await page.locator('#markFilter').selectOption('all');
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -627,6 +647,10 @@ async function checkLongReview(browser) {
     assert.ok(await page.locator('#lbProfile').getAttribute('data-profile')===author.sec_uid);
     assert.match(await page.locator('#lbPos').textContent(),/^2 /);
     assert.equal(await page.locator('#lbReviewStatus').getAttribute('data-state'), 'none');
+    assert.equal(await page.locator('#lbReviewStatus').textContent(), '未标记', '灯箱撤销后状态胶囊应保持真实标记状态');
+    assert.ok(await page.locator('#lbToast').evaluate(el => el.classList.contains('on') && el.textContent.includes('已撤销')), '灯箱撤销通知应在独立 #lbToast 浮层展示');
+    assert.equal(await page.locator('#lbKeep').getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.locator('#lbUnf').getAttribute('aria-pressed'), 'false');
     await page.locator('#lbSkip').click();
     assert.deepEqual(await marks(),{});
     assert.ok(await page.evaluate(() => document.getElementById('lb').contains(document.activeElement)), '灯箱暂跳后焦点应留在灯箱内');

@@ -12,7 +12,7 @@ const ledgerRaw = readJson('data/ledger.json');
 const ledger = Array.isArray(ledgerRaw) ? ledgerRaw : [];
 const originalNames = new Map();
 for (const row of ledger) {
-  if (!row.sec_uid) continue;
+  if (!isPlainObject(row) || !row.sec_uid) continue;
   const names = [
     ...(Array.isArray(row.former_nicknames) ? row.former_nicknames : []),
     ...(row.nickname ? [row.nickname] : []),
@@ -23,7 +23,7 @@ for (const row of ledger) {
 }
 const out = [];
 for (const [sec, a] of Object.entries(snap.accounts)) {
-  const prior = previous[sec];
+  const prior = Object.hasOwn(previous, sec) ? previous[sec] : undefined;
   const nowNick = a.nickname;
   const normalize = text => String(text || '').normalize('NFKC').trim();
   const differs = name => normalize(name) && normalize(nowNick) && normalize(name) !== normalize(nowNick);

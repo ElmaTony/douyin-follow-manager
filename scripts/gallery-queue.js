@@ -74,7 +74,9 @@ function previewQueue(onlyRetry=false,previous=null) {
   $('queueHint').textContent=onlyRetry
     ? (rows.length ? '仅列出上批未完成、仍标为待取关的同一笔决定。' : '上批未完成项已无仍标为「待取关」的记录。')
     : (rows.length ? '三个画廊合并去重。取消勾选会在本次快照内保留。确认后将从大号取关。' : '在博主卡片或作品预览中标为「待取关」，就会出现在这里。');
-  $('queueMessage').textContent=onlineQueue?'':'要在这里执行取关，请从关序工作台打开此画廊。';
+  $('queueMessage').textContent=onlineQueue
+    ? (!queueJob.rows.length && queueJob.message ? queueJob.message : '')
+    : '要在这里执行取关，请从关序工作台打开此画廊。';
   drawPreview(rows,previous);
   ensureQueueFocus();
 }
@@ -105,6 +107,7 @@ function showQueueResult() {
   $('queueConfirm').disabled=requesting;
   $('queueConfirm').dataset.scope=retry?'retry':'all';
   $('queueConfirm').textContent=retry?'只核对上批未完成项':'核对全部待取关';
+  ensureQueueFocus();
 }
 function pollQueue() {
   if (!onlineQueue) return;
@@ -131,9 +134,9 @@ function pollQueue() {
       updateQueueButton();
       if ($('queue').open && queueMode==='result' && !requesting) renderedResult=true;
     }
-    if ($('queue').open && !renderedResult) {
+    if ($('queue').open && !renderedResult && !requesting) {
       if ((queueMode==='result' || job.running) && (progress || changed || recovered)) showQueueResult();
-      else if (recovered && queueMode==='preview') $('queueMessage').textContent='';
+      else if (recovered && !changed && queueMode==='preview' && $('queueMessage').textContent.includes('无法读取')) $('queueMessage').textContent='';
     }
   }).catch(()=>{
     pollFailed=true;
@@ -151,15 +154,17 @@ function scheduleQueuePoll() {
   },interval);
 }
 $('openQueue').onclick=async()=>{
-  if (requesting || openingQueue) return;
+  if (requesting || openingQueue || (typeof lbEl !== 'undefined' && lbEl?.open)) return;
   openingQueue=true;
   try {
     await pollQueue();
+    if (typeof lbEl !== 'undefined' && lbEl?.open) return;
     if (queueJob.running || (queueJob.rows.length && (!candidates().length || queueJob.message))) showQueueResult(); else previewQueue();
     if (pollFailed) $('queueMessage').textContent='无法读取最新处理进度，当前显示本地缓存，请检查工作台连接。';
     if (!$('queue').open) {
       $('queue').showModal();
       document.body.style.overflow='hidden';
+      ensureQueueFocus();
       scheduleQueuePoll();
     }
   } finally { openingQueue=false; }
@@ -173,7 +178,7 @@ function rememberChoice(box) {
   } catch {}
 }
 $('queueRows').addEventListener('change',event=>{
-  if (queueMode!=='preview' || requesting) return;
+  if (queueMode!=='preview' || requesting || event.target?.tagName!=='INPUT' || event.target.type!=='checkbox') return;
   rememberChoice(event.target);
   countSelected();
 });
@@ -237,8 +242,24 @@ $('queueConfirm').onclick=async()=>{
 };
 $('queuePrevious').onclick=()=>{ if (requesting) return; if (queueMode==='result') previewQueue(); else showQueueResult(); };
 $('queueClose').onclick=$('queueReturn').onclick=()=>$('queue').close();
+let queueBackdropDown = false;
+$('queue').addEventListener('pointerdown', e => {
+  if (e.target !== $('queue') || requesting) { queueBackdropDown = false; return; }
+  const rect = $('queue').getBoundingClientRect();
+  queueBackdropDown = e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+});
+$('queue').addEventListener('click', e => {
+  if (!queueBackdropDown || e.target !== $('queue') || requesting) { queueBackdropDown = false; return; }
+  queueBackdropDown = false;
+  const rect = $('queue').getBoundingClientRect();
+  if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) $('queue').close();
+});
 $('queue').addEventListener('close',()=>{
-  if (typeof lbEl === 'undefined' || !lbEl?.open) document.body.style.overflow='';
+  queueBackdropDown = false;
+  if (typeof lbEl === 'undefined' || !lbEl?.open) {
+    document.body.style.overflow='';
+    if (!document.activeElement || document.activeElement===document.body) $('openQueue')?.focus({preventScroll:true});
+  }
   scheduleQueuePoll();
 });
 if (onlineQueue) {

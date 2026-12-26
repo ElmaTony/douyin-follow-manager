@@ -117,6 +117,11 @@ try {
     $failRow = $window.FindName('Rows').Items | Where-Object { $_.Main -eq 'id_check_fail' } | Select-Object -First 1
     if ($null -ne $failRow) { Assert-Ui ($failRow.MainTone -eq 'Error') 'LedgerRow id_check_fail tone should be Error' }
     $paperInitial = $window.Resources['Paper'].Color.ToString()
+    Assert-Ui ($window.Resources.Contains('SageEdge') -and $window.Resources.Contains('ArtFrameEdge')) 'Dual-theme semantic edge resources should exist'
+    Assert-Ui ($null -ne $window.FindName('ThemeIconFill')) 'ThemeIconFill dual-tone icon layer should exist'
+    if ($useFixture) {
+        [IO.File]::WriteAllText((Join-Path $root 'data/ui_prefs.json'), '{"theme":"auto","customKeep":42}', [Text.UTF8Encoding]::new($false))
+    }
     Click-Button 'ThemeToggle'
     $paperAfter1 = $window.Resources['Paper'].Color.ToString()
     Assert-Ui ($paperAfter1 -ne $paperInitial) 'First ThemeToggle click should visibly switch Paper color'
@@ -126,6 +131,7 @@ try {
     if ($useFixture) {
         $prefText = Get-Content -LiteralPath (Join-Path $root 'data/ui_prefs.json') -Raw -Encoding UTF8
         Assert-Ui ($prefText -match '"theme":"(dark|light)"') 'Theme preference should persist to data/ui_prefs.json'
+        Assert-Ui ($prefText -match '"customKeep":42') 'Saving theme should preserve existing preference keys'
     }
     Click-Button 'ThemeToggle'
     $paperAfter2 = $window.Resources['Paper'].Color.ToString()
@@ -243,6 +249,11 @@ try {
     Assert-Ui (!$window.FindName('CopyLog').IsEnabled -and !$window.FindName('ClearLog').IsEnabled) 'Log action buttons should disable when output is empty'
     $window.FindName('NavHome').IsChecked = $true
     Assert-Ui ($window.FindName('ShowLog').Visibility -eq 'Visible') 'ShowLog should reappear when leaving Log page'
+    Assert-Ui ($null -eq $window.FindName('Refresh').FocusVisualStyle) 'Custom-focus controls should suppress default Win32 dotted FocusVisualStyle'
+    Assert-Ui ($null -ne $window.FindName('LedgerNotice')) 'LedgerNotice copy feedback element should exist'
+    $findAncestor = $desk.GetType().GetMethod('FindAncestor', [Reflection.BindingFlags]'Static,NonPublic').MakeGenericMethod([Windows.Controls.DataGridRow])
+    $runNode = [Windows.Documents.Run]::new('test')
+    Assert-Ui ($null -eq $findAncestor.Invoke($null, [object[]]@($runNode))) 'FindAncestor should safely handle non-Visual ContentElement without throwing'
     $window.Width = $window.MinWidth
     $window.Height = $window.MinHeight
     $window.UpdateLayout()

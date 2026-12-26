@@ -89,12 +89,32 @@ namespace FollowDesk {
             try {
                 string file = UiPrefsPath();
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
+                var serializer = new JavaScriptSerializer();
+                Dictionary<string, object> prefs = null;
+                if (File.Exists(file)) {
+                    try {
+                        prefs = serializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(file, Encoding.UTF8));
+                    } catch { }
+                }
+                if (prefs == null) prefs = new Dictionary<string, object>();
+                prefs["theme"] = value;
                 string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try {
-                    string json = new JavaScriptSerializer().Serialize(new Dictionary<string, string> { { "theme", value } });
+                    string json = serializer.Serialize(prefs);
                     File.WriteAllText(tmp, json, new UTF8Encoding(false));
-                    if (File.Exists(file)) File.Replace(tmp, file, null);
-                    else File.Move(tmp, file);
+                    for (int attempt = 0; attempt < 3; attempt++) {
+                        try {
+                            if (File.Exists(file)) File.Replace(tmp, file, null);
+                            else File.Move(tmp, file);
+                            break;
+                        } catch (IOException) {
+                            if (attempt >= 2) throw;
+                            System.Threading.Thread.Sleep(35);
+                        } catch (UnauthorizedAccessException) {
+                            if (attempt >= 2) throw;
+                            System.Threading.Thread.Sleep(35);
+                        }
+                    }
                 } finally {
                     if (File.Exists(tmp)) File.Delete(tmp);
                 }
@@ -134,8 +154,10 @@ namespace FollowDesk {
                 SetBrush("ClayWash", "#432F26"); SetBrush("NavActiveEdge", "#734B3B"); SetBrush("SoftAccent", "#C98B6F");
                 SetBrush("HeroInk", "#FFF8EA"); SetBrush("HeroQuiet", "#F2DFC9");
                 SetBrush("HeroComplete", "#FFE4A8"); SetBrush("HeroHeld", "#F3A85E"); SetBrush("HeroPending", "#C9967D"); SetBrush("HeroTrack", "#7E503D");
-                SetBrush("SageWash", "#2D392A"); SetBrush("SageInk", "#B9CFA8"); SetBrush("Caution", "#E8BA72"); SetBrush("CautionWash", "#382C1C"); SetBrush("CautionEdge", "#6B522E");
+                SetBrush("SageWash", "#2D392A"); SetBrush("SageInk", "#B9CFA8"); SetBrush("SageEdge", "#4A6145");
+                SetBrush("Caution", "#E8BA72"); SetBrush("CautionWash", "#382C1C"); SetBrush("CautionEdge", "#6B522E");
                 SetBrush("Danger", "#F09B82"); SetBrush("DangerWash", "#452820"); SetBrush("DangerHover", "#553127"); SetBrush("DangerEdge", "#8A4F3E");
+                SetBrush("ArtFrameEdge", "#30F5E6D3");
                 SetBrush("LogRim", "#151210"); SetBrush("LogRimEdge", "#4A3E34"); SetBrush("LogField", "#1C1815"); SetBrush("LogInk", "#F3EADF"); SetBrush("LogMuted", "#AEA08F");
                 SetBrush("LogAccent", "#E8A489"); SetBrush("LogToolHover", "#2C2621");
                 SetBrush("SelectionInk", "#FFF5E8"); SetBrush("SelectionFill", "#4E372A");
@@ -145,9 +167,9 @@ namespace FollowDesk {
                 SetSystemSelectionBrushes("#4E372A", "#FFF5E8", "#392C24", "#EDE0D2");
 
                 var veil = new LinearGradientBrush { StartPoint = new Point(0.5, 0), EndPoint = new Point(0.5, 1) };
-                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#2618100B"), 0));
-                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#3618100B"), 0.65));
-                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#541A130F"), 1));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#2E18100B"), 0));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#3A18100B"), 0.62));
+                veil.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#6218110D"), 1));
                 veil.Freeze(); window.Resources["ArtVeil"] = veil;
 
                 var clay = new LinearGradientBrush { StartPoint = new Point(0, 0.9), EndPoint = new Point(1, 0.1) };
@@ -164,8 +186,10 @@ namespace FollowDesk {
                 SetBrush("ClayWash", "#F3E2D6"); SetBrush("NavActiveEdge", "#E0BFA9"); SetBrush("SoftAccent", "#B77558");
                 SetBrush("HeroInk", "#FFFAED"); SetBrush("HeroQuiet", "#FBECDC");
                 SetBrush("HeroComplete", "#FFF2CB"); SetBrush("HeroHeld", "#F7B26E"); SetBrush("HeroPending", "#C0947E"); SetBrush("HeroTrack", "#AF765E");
-                SetBrush("SageWash", "#E8EBE0"); SetBrush("SageInk", "#4F6248"); SetBrush("Caution", "#86541E"); SetBrush("CautionWash", "#F7ECDA"); SetBrush("CautionEdge", "#E2C9A2");
+                SetBrush("SageWash", "#E8EBE0"); SetBrush("SageInk", "#4F6248"); SetBrush("SageEdge", "#C1D0B8");
+                SetBrush("Caution", "#86541E"); SetBrush("CautionWash", "#F7ECDA"); SetBrush("CautionEdge", "#E2C9A2");
                 SetBrush("Danger", "#903826"); SetBrush("DangerWash", "#F8E9E1"); SetBrush("DangerHover", "#F2DCD0"); SetBrush("DangerEdge", "#D8AA99");
+                SetBrush("ArtFrameEdge", "#18302418");
                 SetBrush("LogRim", "#3B322C"); SetBrush("LogRimEdge", "#3B322C"); SetBrush("LogField", "#27231F"); SetBrush("LogInk", "#F4EBDB"); SetBrush("LogMuted", "#C3B6A3");
                 SetBrush("LogAccent", "#E9AE8D"); SetBrush("LogToolHover", "#362F29");
                 SetBrush("SelectionInk", "#352A22"); SetBrush("SelectionFill", "#EBD6C5");
@@ -188,12 +212,22 @@ namespace FollowDesk {
             string label = mode == "light" ? "浅色宣纸" : mode == "dark" ? "深色松烟" : "跟随系统";
             string effectiveDesc = mode == "auto" ? ("跟随系统，当前" + (isDark ? "深色松烟" : "浅色宣纸")) : label;
             string iconPath = mode == "light"
-                ? "M7,3.5 A3.5,3.5 0 1 0 7,10.5 A3.5,3.5 0 1 0 7,3.5 Z M7,1 V2.2 M7,11.8 V13 M1,7 H2.2 M11.8,7 H13 M2.7,2.7 L3.6,3.6 M10.4,10.4 L11.3,11.3 M11.3,2.7 L10.4,3.6 M3.6,10.4 L2.7,11.3"
+                ? "M7,3.6 A3.4,3.4 0 1 0 7,10.4 A3.4,3.4 0 1 0 7,3.6 Z M7,1 V2.2 M7,11.8 V13 M1,7 H2.2 M11.8,7 H13 M2.7,2.7 L3.6,3.6 M10.4,10.4 L11.3,11.3 M11.3,2.7 L10.4,3.6 M3.6,10.4 L2.7,11.3"
                 : mode == "dark"
                     ? "M10.8,9.2 A5,5 0 1 1 5.5,2 A4,4 0 0 0 10.8,9.2 Z"
-                    : "M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 Z M7,1 V13";
+                    : "M7,1 A6,6 0 1 0 7,13 A6,6 0 1 0 7,1 Z";
+            string fillPath = mode == "light"
+                ? "M7,4.8 A2.2,2.2 0 1 0 7,9.2 A2.2,2.2 0 1 0 7,4.8 Z"
+                : mode == "dark"
+                    ? "M10.8,9.2 A5,5 0 1 1 5.5,2 A4,4 0 0 0 10.8,9.2 Z"
+                    : "M7,1 A6,6 0 0 0 7,13 Z";
             Get<TextBlock>("ThemeLabel").Text = label;
             Get<System.Windows.Shapes.Path>("ThemeIcon").Data = Geometry.Parse(iconPath);
+            var iconFill = window.FindName("ThemeIconFill") as System.Windows.Shapes.Path;
+            if (iconFill != null) {
+                iconFill.Data = Geometry.Parse(fillPath);
+                iconFill.Opacity = mode == "light" ? 0.35 : 0.92;
+            }
             Get<Button>("ThemeToggle").ToolTip = "当前主题：" + effectiveDesc + "（点击切换：跟随系统 / 浅色宣纸 / 深色松烟）";
             if (save) SaveThemeMode(mode);
             if (new WindowInteropHelper(window).Handle != IntPtr.Zero) TintCaption();
@@ -205,9 +239,18 @@ namespace FollowDesk {
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
         void TintCaption() {
-            if (SystemParameters.HighContrast) return;
             var hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd == IntPtr.Zero) return;
+            if (SystemParameters.HighContrast) {
+                // 高对比度模式下将 DWM 标题栏与边框颜色重置为系统默认，避免残留自定义主题色。
+                int darkOff = 0;
+                int defaultColor = unchecked((int)0xFFFFFFFF);
+                DwmSetWindowAttribute(hwnd, 20, ref darkOff, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 34, ref defaultColor, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 35, ref defaultColor, sizeof(int));
+                DwmSetWindowAttribute(hwnd, 36, ref defaultColor, sizeof(int));
+                return;
+            }
             // Windows 11 识别沉浸式深色标题栏、边框色、标题栏底色与文字颜色；旧版 Windows 保留系统窗口框。
             int dark = isDark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
@@ -231,10 +274,20 @@ namespace FollowDesk {
             const int size = 160;
             var alpha = new byte[size * size * 4];
             var random = new Random(2719);
-            int maxAlpha = isDark ? 7 : 9;
+            int maxAlpha = isDark ? 8 : 9;
             for (int p = 0; p < alpha.Length; p += 4) {
-                byte tone = random.Next(2) == 0 ? (byte)0 : (byte)255;
-                alpha[p] = tone; alpha[p + 1] = tone; alpha[p + 2] = tone;
+                bool bright = random.Next(2) == 0;
+                if (isDark) {
+                    // 深色松烟使用暖象牙与深墨微粒，避免纯白颗粒在暖底上泛冷灰。
+                    alpha[p] = bright ? (byte)214 : (byte)7;
+                    alpha[p + 1] = bright ? (byte)232 : (byte)9;
+                    alpha[p + 2] = bright ? (byte)245 : (byte)12;
+                } else {
+                    // 浅色宣纸使用温润米白与茶褐纤维微粒。
+                    alpha[p] = bright ? (byte)244 : (byte)28;
+                    alpha[p + 1] = bright ? (byte)250 : (byte)36;
+                    alpha[p + 2] = bright ? (byte)255 : (byte)46;
+                }
                 alpha[p + 3] = (byte)random.Next(1, maxAlpha);
             }
             var bitmap = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, alpha, size * 4);

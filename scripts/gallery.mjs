@@ -138,7 +138,7 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
 <header class="mast"><div class="wrap mast-inner">
   <span class="brand"><i class="brandmark" aria-hidden="true"></i>关注审阅</span>
   <nav aria-label="审阅画廊">${nav}</nav>
-  <button id="themeToggle" class="theme-toggle" type="button" title="切换画廊主题（跟随系统 / 浅色宣纸 / 深色松烟）" aria-label="切换画廊主题"><i class="theme-icon" aria-hidden="true"></i><span class="theme-label">跟随系统</span></button>
+  <button id="themeToggle" class="theme-toggle" type="button" title="切换画廊主题（跟随系统 / 浅色宣纸 / 深色松烟）" aria-label="切换画廊主题"><svg class="theme-icon" viewBox="0 0 14 14" aria-hidden="true"><g class="ti-auto"><path d="M7 1A6 6 0 0 0 7 13Z" fill="currentColor"/><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/></g><g class="ti-light"><circle cx="7" cy="7" r="2.2" fill="currentColor" opacity=".32"/><circle cx="7" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 1v1.3M7 11.7V13M1 7h1.3M11.7 7H13M2.7 2.7l.9.9M10.4 10.4l.9.9M11.3 2.7l-.9.9M3.6 10.4l-.9.9" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></g><g class="ti-dark"><path d="M10.9 9.2A5 5 0 1 1 5.5 2a4 4 0 0 0 5.4 7.2Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></g></svg><span class="theme-label">跟随系统</span></button>
 </div></header>
 <main class="wrap">
   <section class="overview" aria-labelledby="page-title"><div>
@@ -175,7 +175,7 @@ export function buildGallery({ title, date, snapshotAt = date, data, key, rowKey
   <div class="lb-review"><button id="lbUndo" disabled title="快捷键 Z">撤销上一笔</button><span id="lbReviewStatus" role="status"></span>
     <button id="lbSkip" title="这次预览暂跳过，保留现有标记（快捷键 S）">暂跳下一位</button><button id="lbKeep" title="标记后打开当前结果中下一个有封面的未标账号（快捷键 K）">标保留并看下一位</button>
     <button id="lbUnf" title="只写入审阅名单，标记后打开下一位有封面的未标账号（快捷键 U）">标取关并看下一位</button></div>
-  <div class="view" id="lbView"><div class="runway" id="lbRunway"></div></div>
+  <div class="view" id="lbView"><div class="runway" id="lbRunway"></div><div id="lbToast" role="status" aria-live="polite"></div></div>
   <div class="bottom"><div class="attr"><span id="lbAttr"></span> <a id="lbWork" target="_blank" rel="noopener noreferrer" hidden>打开原作 ↗</a></div><div class="navpill"><button id="lbPrev" aria-label="上一张">‹</button><span id="lbPos"></span><button id="lbNext" aria-label="下一张">›</button></div>
     <div class="tip">滚轮缩放 · 双击放大 · 拖拽平移 · ← → 切图 · K 保留 · U 取关 · S 暂跳 · Z 撤销</div></div>
 </dialog>
